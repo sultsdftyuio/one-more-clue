@@ -27,7 +27,7 @@ function keysAreFree(target: EventTarget | null) {
   const el = target as HTMLElement | null;
   if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return false;
   // A focused button takes Space and Enter itself.
-  return !document.querySelector('[role="dialog"]');
+  return !document.querySelector('[role="dialog"], [data-world-interview]');
 }
 
 const roomOf = (plate: WorldPlate, x: number, z: number) => plate.rooms.find((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 - 10 && z <= r.z1)?.id ?? null;
@@ -46,6 +46,7 @@ export function WorldControls({
   onSpot,
   onJob,
   onPerson,
+  quiet = false,
 }: {
   plate: WorldPlate;
   view: PlayerView;
@@ -55,6 +56,7 @@ export function WorldControls({
   onJob: (job: SideJobView) => void;
   /** E on a person: question them (the Interviewer) or show their card. */
   onPerson: (personId: string) => void;
+  quiet?: boolean;
 }) {
   const store = useWorldStore();
   const [at, setAt] = useState<Spot | null>(null);
@@ -193,7 +195,7 @@ export function WorldControls({
     };
   }, [store, mine]);
 
-  if (!mine) return null;
+  if (!mine || quiet) return null;
   const hold = (dir: number) => ({
     onPointerDown: (e: React.PointerEvent) => {
       (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);

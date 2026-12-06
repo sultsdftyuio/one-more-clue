@@ -45,6 +45,7 @@ export function Wall({
   onMove,
   onDragTie,
   outcome,
+  compact = false,
 }: {
   pieces: VisibleEvidence[];
   places: Record<string, WallPlace>;
@@ -57,6 +58,7 @@ export function Wall({
   onMove?: (id: string, place: WallPlace) => void;
   onDragTie?: (from: string, to: string) => void;
   outcome?: TieOutcome | null;
+  compact?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const cork = useRef<HTMLDivElement>(null);
@@ -321,7 +323,7 @@ export function Wall({
 
   return (
     <div ref={box} className="relative">
-      <div ref={cork} data-coach="wall" className="corkboard relative aspect-[4/5] overflow-hidden rounded-2xl border-[3px] border-ink shadow-pop sm:aspect-[4/3]">
+      <div ref={cork} data-coach="wall" className={cx("corkboard relative aspect-[4/5] overflow-hidden rounded-2xl border-[3px] border-ink shadow-pop", !compact && "sm:aspect-[4/3]")}>
         {pieces.map((e, i) => {
           const saved = places[e.id];
           const place =
@@ -331,7 +333,7 @@ export function Wall({
                 ? { x: Math.min(WALL_X[1], Math.max(WALL_X[0], saved.x)), y: Math.min(WALL_Y[1], Math.max(WALL_Y[0], saved.y)) }
                 : defaultPlace(i);
           return (
-            <div key={e.id} className="absolute w-[30%] -translate-x-1/2 sm:w-[21%]" style={{ left: `${place.x}%`, top: `${place.y}%`, zIndex: moving?.id === e.id ? 30 : undefined }}>
+            <div key={e.id} className={cx("absolute w-[30%] -translate-x-1/2", !compact && "sm:w-[21%]")} style={{ left: `${place.x}%`, top: `${place.y}%`, zIndex: moving?.id === e.id ? 30 : undefined }}>
               {tile(e, i, true)}
             </div>
           );
@@ -343,7 +345,7 @@ export function Wall({
           <p className="mb-1.5 text-xs font-extrabold tracking-widest uppercase opacity-70">Your papers, not on the wall</p>
           <div data-coach="tray" className="flex snap-x gap-3 overflow-x-auto pt-1 pb-2">
             {tray.map((e, i) => (
-              <div key={e.id} className="w-[30%] shrink-0 snap-start sm:w-[18%]">
+              <div key={e.id} className={cx("w-[30%] shrink-0 snap-start", !compact && "sm:w-[18%]")}>
                 {tile(e, i + 1, false)}
               </div>
             ))}

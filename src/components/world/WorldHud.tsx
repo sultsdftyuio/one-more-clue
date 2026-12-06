@@ -225,6 +225,7 @@ export function WorldHud({
   onSolve,
   personActions,
   roleButtons,
+  quiet = false,
 }: {
   code: string;
   view: PlayerView | null;
@@ -238,6 +239,7 @@ export function WorldHud({
   personActions?: (member: CastMember) => ReactNode;
   /** More camera-row buttons for your role (the Photographer's flash, W5.1). */
   roleButtons?: ReactNode;
+  quiet?: boolean;
 }) {
   const stage = useWorld((s) => s.status.stage);
   const failure = useWorld((s) => s.status.error);
@@ -352,34 +354,36 @@ export function WorldHud({
           </section>
         )}
       </footer>
-      <nav
-        className="pointer-events-none absolute top-[7.25rem] right-3 flex flex-col items-center gap-2 sm:top-auto sm:right-auto sm:bottom-[max(0.6rem,env(safe-area-inset-bottom))] sm:left-3 sm:flex-row"
-        aria-label="Camera"
-      >
-        {zoomedOut ? (
-          <IconButton icon="crosshair" label="Close-up" onClick={() => look(mine ? { kind: "person", id: mine } : { kind: "closeUp" })} />
-        ) : (
-          <IconButton icon="building" label="Whole building" onClick={() => look({ kind: "whole" })} />
-        )}
-        {mine && !zoomedOut && (
-          <IconButton
-            icon="target"
-            label={followingMe ? "Following you" : "Find me"}
-            pressed={followingMe}
-            onClick={() => {
-              select(mine);
-              look({ kind: "person", id: mine });
-            }}
-          />
-        )}
-        {playing && view?.rewind && <RewindButton className={roundButton} />}
-        {playing && !zoomedOut && roleButtons}
-        {!playing && <InviteButton code={code} />}
-        <SoundButton />
-        <Link href={`/r/${code}`} aria-label="Classic screens" title="Classic screens" className={cx(roundButton, "bg-cream/80")}>
-          <Icon name="screen" className="size-5" />
-        </Link>
-      </nav>
+      {!quiet && (
+        <nav
+          className="pointer-events-none absolute top-[7.25rem] right-3 flex flex-col items-center gap-2 sm:top-auto sm:right-auto sm:bottom-[max(0.6rem,env(safe-area-inset-bottom))] sm:left-3 sm:flex-row"
+          aria-label="Camera"
+        >
+          {zoomedOut ? (
+            <IconButton icon="crosshair" label="Close-up" onClick={() => look(mine ? { kind: "person", id: mine } : { kind: "closeUp" })} />
+          ) : (
+            <IconButton icon="building" label="Whole building" onClick={() => look({ kind: "whole" })} />
+          )}
+          {mine && !zoomedOut && (
+            <IconButton
+              icon="target"
+              label={followingMe ? "Following you" : "Find me"}
+              pressed={followingMe}
+              onClick={() => {
+                select(mine);
+                look({ kind: "person", id: mine });
+              }}
+            />
+          )}
+          {playing && view?.rewind && <RewindButton className={roundButton} />}
+          {playing && !zoomedOut && roleButtons}
+          {!playing && <InviteButton code={code} />}
+          <SoundButton />
+          <Link href={`/r/${code}`} aria-label="Classic screens" title="Classic screens" className={cx(roundButton, "bg-cream/80")}>
+            <Icon name="screen" className="size-5" />
+          </Link>
+        </nav>
+      )}
     </>
   );
 }

@@ -47,16 +47,17 @@ function logMoments(rows: { time: string }[], from: string, span: number) {
 }
 
 /** The role you're working this spot as: its colour, its picture, and what it does here. */
-function RoleBand({ ability, name, line }: { ability: Ability; name: string; line: string }) {
+export function RoleBand({ ability, name, line, right }: { ability: Ability; name: string; line: string; right?: React.ReactNode }) {
   return (
     <div className={cx("mb-3 flex items-center gap-2.5 rounded-2xl border-[3px] border-ink px-3 py-2 shadow-pop-sm", ROLE_CARD[ability])}>
       <span className="grid size-10 shrink-0 place-items-center rounded-full border-[3px] border-ink bg-cream text-ink">
         <Icon name={ABILITY_ICON[ability]} className="size-5" />
       </span>
-      <span className="min-w-0 leading-tight">
+      <span className="min-w-0 flex-1 leading-tight">
         <span className="block font-display text-lg">{name}</span>
         <span className="block text-xs font-extrabold opacity-85">{line}</span>
       </span>
+      {right}
     </div>
   );
 }
@@ -307,7 +308,13 @@ function PhotographerAt({ spot, onCamera }: { spot: WorldSpotView; onCamera: () 
 function ArchivistAt({ spot, onClose }: { spot: WorldSpotView; onClose: () => void }) {
   const { view } = useGame();
   const openRewind = useWorld((s) => s.openRewind);
+  const [wall, setWall] = useState(false);
   const night = view.rewind;
+  const reel = (
+    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full border-[3px] border-cream/80 bg-[#2B2F45] group-hover:animate-spin group-active:animate-spin">
+      <span className="size-3 rounded-full bg-[repeating-conic-gradient(#F4EEE4_0_15%,transparent_15%_33.3%)]" />
+    </span>
+  );
   return (
     <div>
       {night && (
@@ -320,29 +327,51 @@ function ArchivistAt({ spot, onClose }: { spot: WorldSpotView; onClose: () => vo
           }}
           className="group w-full rounded-2xl border-[3px] border-ink bg-[#2B2F45] p-3 text-left text-cream shadow-[0_6px_0_#141829] active:translate-y-1.5 active:shadow-none"
         >
-          {/* a cassette: the label, two reels that spin when you reach for it, and the night's span */}
+          {/* a cassette: the label, two reels framing the tape window, and the night's span */}
           <span className="relative block rounded-xl border-[3px] border-ink bg-mustard px-3 pt-2 pb-3 text-ink">
-            <span className="block font-display text-xl leading-none">◀◀ Rewind the night</span>
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-display text-xl leading-none">◀◀ Rewind the night</span>
+              <span className="rounded bg-ink/15 px-1.5 py-0.5 font-mono text-[11px] font-black">TAPE A</span>
+            </span>
             <span className="mt-0.5 block font-hand text-base leading-none">
               {night.from} – {formatTime(parseTime(night.from) + night.span, night.from)}
             </span>
-            <span className="mt-2 flex items-center justify-between rounded-lg border-2 border-ink bg-[#1B1F33] px-4 py-2">
-              {[0, 1].map((r) => (
-                <span key={r} aria-hidden="true" className="grid size-9 place-items-center rounded-full border-[3px] border-cream/80 bg-[#2B2F45] group-hover:animate-spin group-active:animate-spin">
-                  <span className="size-3 rounded-full bg-[repeating-conic-gradient(#F4EEE4_0_15%,transparent_15%_33.3%)]" />
-                </span>
-              ))}
-              <span aria-hidden="true" className="mx-2 h-3 flex-1 rounded-full bg-[#4A3426]" />
+            <span className="mt-2 flex items-center justify-between gap-2.5 rounded-lg border-2 border-ink bg-[#1B1F33] px-3.5 py-2">
+              {reel}
+              <span aria-hidden="true" className="relative h-3.5 flex-1 overflow-hidden rounded-full border border-ink bg-[#2B1D14]">
+                <span className="absolute inset-y-0 left-0 w-3/5 bg-[#6B4A35]" />
+              </span>
+              {reel}
             </span>
           </span>
           <span className="mt-2 block text-center text-xs font-bold text-cream/75">Watch where everyone was, and who says so</span>
         </button>
       )}
       <Pieces spot={spot} look="file" />
-      <p className="mt-6 mb-2 flex items-center gap-2 font-display text-lg text-cream">
-        <Icon name="board" className="size-5 text-mustard" /> The wall
-      </p>
-      <ArchivistTool />
+      <button
+        type="button"
+        onClick={() => {
+          play("tap");
+          setWall((v) => !v);
+        }}
+        aria-expanded={wall}
+        className="mt-5 flex w-full items-center gap-3 rounded-2xl border-[3px] border-ink bg-[#3B2618] p-2.5 pr-4 text-left text-cream shadow-pop-sm active:translate-y-1 active:shadow-none"
+      >
+        <span className="corkboard relative grid size-12 shrink-0 place-items-center rounded-xl border-2 border-ink !p-0 !outline-none">
+          <span className="size-3 rounded-full border-2 border-ink bg-coral shadow-xs" />
+        </span>
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block font-display text-lg">{wall ? "Close the evidence wall" : "The evidence wall"}</span>
+          <span className="block text-xs font-bold text-cream/75">
+            {view.pins.length}/{view.pinLimit} pinned · Tie contradictions, present proof
+          </span>
+        </span>
+      </button>
+      {wall && (
+        <div className="mt-3">
+          <ArchivistTool inWorld />
+        </div>
+      )}
     </div>
   );
 }
@@ -355,7 +384,7 @@ function ArchivistAt({ spot, onClose }: { spot: WorldSpotView; onClose: () => vo
 export type PlatePicture = { src: string; w: number; h: number; px: number; py: number };
 
 /** A close-up of the painted object itself, cut from the building, with its name over it. */
-function ObjectPicture({ picture, name }: { picture: PlatePicture; name: string }) {
+export function ObjectPicture({ picture, name, children }: { picture: PlatePicture; name: string; children?: React.ReactNode }) {
   const k = 1.15;
   return (
     <div className="relative mb-4 h-44 overflow-hidden rounded-2xl border-[3px] border-ink bg-night" aria-hidden="true">
@@ -368,7 +397,8 @@ function ObjectPicture({ picture, name }: { picture: PlatePicture; name: string 
         style={{ width: picture.w * k, height: picture.h * k, left: `calc(50% - ${(picture.px * k).toFixed(0)}px)`, top: `calc(50% - ${(picture.py * k).toFixed(0)}px)` }}
       />
       <span className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_45%,rgba(9,12,30,0.75))]" />
-      <span className="absolute bottom-2 left-3 rounded-full border-2 border-ink bg-night/85 px-2.5 py-0.5 text-sm font-extrabold text-cream">{name}</span>
+      {children}
+      <span className="absolute bottom-2 left-3 z-10 rounded-full border-2 border-ink bg-night/85 px-2.5 py-0.5 text-sm font-extrabold text-cream">{name}</span>
     </div>
   );
 }
@@ -376,8 +406,10 @@ function ObjectPicture({ picture, name }: { picture: PlatePicture; name: string 
 export function SpotSheetBody({ spot, onClose, onCamera, picture }: { spot: WorldSpotView; onClose: () => void; onCamera: () => void; picture?: PlatePicture | null }) {
   const { view } = useGame();
   const roles = spot.roles.map((id) => view.case.roles.find((r) => r.id === id)).filter((r): r is CaseRole => r !== undefined);
-  const mine = roles.find((r) => view.me.roles.includes(r.id) && r.ability !== "none");
-  const others = roles.filter((r) => r !== mine);
+  const myRoles = roles.filter((r) => view.me.roles.includes(r.id) && r.ability !== "none");
+  const [pickedRole, setPickedRole] = useState<string | null>(null);
+  const mine = myRoles.find((r) => r.id === pickedRole) ?? myRoles[0];
+  const others = roles.filter((r) => !view.me.roles.includes(r.id));
 
   return (
     <div>
@@ -387,6 +419,32 @@ export function SpotSheetBody({ spot, onClose, onCamera, picture }: { spot: Worl
         <p className="mb-3 flex items-center gap-2 pr-12 text-sm font-bold text-cream/75">
           <Icon name="target" className="size-4" /> {spot.name}
         </p>
+      )}
+      {myRoles.length > 1 && (
+        <div role="tablist" aria-label="Your roles at this spot" className="mb-3 flex gap-1.5 rounded-2xl border-2 border-ink bg-night/60 p-1">
+          {myRoles.map((r) => {
+            const on = r.id === mine?.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => {
+                  play("tap");
+                  setPickedRole(r.id);
+                }}
+                className={cx(
+                  "flex flex-1 items-center justify-center gap-1.5 rounded-xl py-1.5 text-sm font-extrabold transition-colors",
+                  on ? cx("border-2 border-ink shadow-pop-sm", ROLE_CARD[r.ability]) : "text-cream/75 hover:text-cream",
+                )}
+              >
+                <Icon name={ABILITY_ICON[r.ability]} className="size-4" />
+                {r.name}
+              </button>
+            );
+          })}
+        </div>
       )}
       {mine && <RoleBand ability={mine.ability} name={mine.name} line={ROLE_LINE[mine.ability]} />}
       {mine?.ability === "search" && <TechAt spot={spot} />}

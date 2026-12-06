@@ -9,6 +9,7 @@
 export function buzz(pattern: number | readonly number[]) {
   try {
     if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
+    if ("userActivation" in navigator && !navigator.userActivation.hasBeenActive) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     navigator.vibrate(typeof pattern === "number" ? pattern : [...pattern]);
   } catch {}

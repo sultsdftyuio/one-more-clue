@@ -5,7 +5,6 @@ import "@/components/game/game.css";
 import { BoardPanel } from "@/components/game/BoardPanel";
 import { evidenceIn, GameProvider, type Act } from "@/components/game/context";
 import { Notebook } from "@/components/game/desk/DeskPanel";
-import { InterviewerTool } from "@/components/game/desk/roles/Interviewer";
 import { PhotographerTool } from "@/components/game/desk/roles/Photographer";
 import { EvidenceCard } from "@/components/game/evidence/EvidenceCard";
 import { EvidenceShelf, useSeenEvidence } from "@/components/game/evidence/EvidenceShelf";
@@ -20,8 +19,10 @@ import { Sheet } from "@/components/game/ui/Sheet";
 import type { PlayerView } from "@/lib/game/engine";
 import type { WorldSpotView } from "@/lib/game/world";
 import { cx } from "@/lib/cx";
+import type { WorldPlate } from "@/lib/world/plates";
 import { useWorld } from "./useWorld";
 import { DOCK_ICONS } from "./WorldIcons";
+import { WorldInterviewInRoom, WorldInterviewSheet } from "./WorldInterview";
 import { WorldMilestones } from "./WorldMilestones";
 import { RewindBar } from "./WorldRewind";
 import { SpotSheetBody, type PlatePicture } from "./WorldSpotSheet";
@@ -44,6 +45,8 @@ const PANEL_TITLE: Record<Panel, string> = {
  * layer so sheets scroll like any other.
  */
 export function WorldGame({
+  plate,
+  mine,
   view,
   act,
   busy,
@@ -55,6 +58,8 @@ export function WorldGame({
   onCloseTool,
   picture,
 }: {
+  plate: WorldPlate;
+  mine: string | null;
   view: PlayerView;
   act: Act;
   busy: boolean;
@@ -68,6 +73,13 @@ export function WorldGame({
   onPanel: (panel: Panel | null) => void;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
+  const [interviewStyle, setInterviewStyle] = useState<"world" | "panel">("world");
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get("interview");
+      if (q === "panel" || q === "world") setInterviewStyle(q);
+    } catch {}
+  }, []);
   const { isNew, mark } = useSeenEvidence(view);
   const open = useCallback(
     (id: string) => {
@@ -115,10 +127,15 @@ export function WorldGame({
     notes: <Notebook code={view.code} />,
   };
 
+  const interviewingInWorld = tool?.kind === "interview" && interviewStyle === "world";
+  const suspectDef = tool?.kind === "interview" ? view.case.suspects.find((s) => s.name === tool.who) : undefined;
+  const worldSuspect = suspectDef ? plate.people.find((p) => p.suspect === suspectDef.id) : undefined;
+  const suspectRoom = worldSuspect ? plate.rooms.find((r) => worldSuspect.x >= r.x0 && worldSuspect.x <= r.x1 && worldSuspect.z >= r.z0 && worldSuspect.z <= r.z1)?.name : undefined;
+
   return (
     <GameProvider value={game}>
       {rewinding && view.rewind && <RewindBar view={view} map={view.rewind} />}
-      {!rewinding && <Dock badges={badges} onOpen={onPanel} floating icons={DOCK_ICONS} />}
+      {!rewinding && !interviewingInWorld && <Dock badges={badges} onOpen={onPanel} floating icons={DOCK_ICONS} />}
       <WorldMilestones view={view} />
       <ProposalBar view={view} act={act} busy={busy} />
       <ActivityToasts view={view} />
@@ -140,11 +157,31 @@ export function WorldGame({
           <SpotSheetBody spot={here} onClose={onCloseSpot} onCamera={onCloseSpot} picture={picture?.(here.x, here.z)} />
         </Sheet>
       )}
-      {tool?.kind === "interview" && (
-        <Sheet side title="The interrogation room" onClose={onCloseTool}>
-          <SoreLine view={view} name={tool.who} />
-          <InterviewerTool key={tool.who} who={tool.who} />
-        </Sheet>
+      {tool?.kind === "interview" && interviewStyle === "world" && (
+        <WorldInterviewInRoom
+          key={tool.who}
+          plate={plate}
+          view={view}
+          act={act}
+          busy={busy}
+          mine={mine}
+          who={tool.who}
+          onOpenEvidence={open}
+          onClose={onCloseTool}
+        />
+      )}
+      {tool?.kind === "interview" && interviewStyle === "panel" && (
+        <WorldInterviewSheet
+          key={tool.who}
+          view={view}
+          act={act}
+          busy={busy}
+          who={tool.who}
+          picture={worldSuspect ? picture?.(worldSuspect.x, worldSuspect.z + 95) : null}
+          roomName={suspectRoom}
+          onOpenEvidence={open}
+          onClose={onCloseTool}
+        />
       )}
       {tool?.kind === "camera" && (
         <Sheet side title="The camera" onClose={onCloseTool}>
@@ -158,17 +195,5 @@ export function WorldGame({
       )}
       {seenChapter !== null && view.chapter.number > seenChapter && <ChapterStory view={view} onClose={closeChapter} />}
     </GameProvider>
-  );
-}
-
-/** A sore spot the team has won for whoever is in the chair: the topic that makes them uneasy (never whether they lie). */
-function SoreLine({ view, name }: { view: PlayerView; name: string }) {
-  const sore = view.helps.sore.find((s) => s.name === name);
-  if (!sore) return null;
-  const short = name.split(" ")[0] === "Prof." ? name : name.split(" ")[0];
-  return (
-    <p className="mb-3 rounded-2xl border-2 border-ink bg-[#bfe0ff] px-3 py-2 text-sm font-extrabold text-ink">
-      Sore spot: {short} gets uneasy about {sore.topic}.
-    </p>
   );
 }

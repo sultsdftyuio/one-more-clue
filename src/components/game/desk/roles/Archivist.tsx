@@ -25,7 +25,7 @@ const pairKey = (a: string, b: string) => [a, b].sort().join("+");
  * the night, the same pieces can be laid out by where and when they put people:
  * someone in two places at once is a red line, and tying it ties its two pieces.
  */
-export function ArchivistTool() {
+export function ArchivistTool({ inWorld = false }: { inWorld?: boolean } = {}) {
   const { view, act, busy, open } = useGame();
   const coach = useCoach("crosscheck");
   const [selected, setSelected] = useState<string[]>([]);
@@ -33,7 +33,8 @@ export function ArchivistTool() {
   const [outcome, setOutcome] = useState<TieOutcome | null>(null);
   const [caught, setCaught] = useState<string | null>(null);
   const [stage, setStage] = useState<"wall" | "map">("wall");
-  const onMap = stage === "map" && Boolean(view.nightMap);
+  const showMapToggle = Boolean(view.nightMap) && !inWorld;
+  const onMap = stage === "map" && showMapToggle;
   const tried = useRef<[string, string] | null>(null);
   const missPrice = view.deadline ? formatSpan(view.deadline.costs.miss) : null;
   const pieces = view.pins.flatMap((p) => {
@@ -151,7 +152,7 @@ export function ArchivistTool() {
       title: "Pull it tight",
       text: missPrice ? `Press Tie to test it. If the two agree after all, the string drops and it costs ${missPrice} of the night.` : "Press Tie to test it. If the two agree after all, the string drops.",
     },
-    ...(view.nightMap
+    ...(showMapToggle
       ? [
           {
             target: "map-toggle",
@@ -205,7 +206,7 @@ export function ArchivistTool() {
           />
         }
       >
-        {view.nightMap && (
+        {showMapToggle && (
           <div data-coach="map-toggle" role="group" aria-label="View" className="mb-3 grid grid-cols-2 gap-1 rounded-full border-2 border-ink bg-black/30 p-1 text-sm font-extrabold">
             {(["wall", "map"] as const).map((s) => (
               <button
@@ -236,6 +237,7 @@ export function ArchivistTool() {
             tray={tray}
             selected={picked}
             editable
+            compact={inWorld}
             arranging={arranging}
             outcome={outcome}
             onTap={select}

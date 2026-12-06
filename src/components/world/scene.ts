@@ -221,6 +221,7 @@ class BuildingScene extends Phaser.Scene {
   /** The canvas changed size or density: keep looking at the same place, at the same zoom if it still fits. */
   resized() {
     if (!this.plateImages.length) return;
+    this.cameras.main?.setSize(this.scale.width, this.scale.height);
     const wasWhole = this.cam.zoom <= this.range.min * 1.001;
     this.measure();
     this.cam = clampCamera(wasWhole ? { ...this.cam, zoom: this.range.min } : this.cam, this.view, this.options.plate, this.range);

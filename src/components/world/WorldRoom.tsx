@@ -294,6 +294,7 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
               view={view}
               cast={cast}
               mine={mine}
+              quiet={tool?.kind === "interview"}
               onSpot={setSpot}
               onJob={setJob}
               onPerson={(id) => {
@@ -316,6 +317,7 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
             onSolve={() => setPanel("solve")}
             personActions={personActions}
             roleButtons={roleButtons}
+            quiet={tool?.kind === "interview"}
           />
 
           {status.kind === "needsJoin" && (
@@ -345,6 +347,8 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
         </div>
         {view && (
           <WorldGame
+            plate={plate}
+            mine={mine}
             view={view}
             act={act}
             busy={busy}

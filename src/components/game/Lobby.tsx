@@ -51,10 +51,10 @@ function MyName({ view, act }: { view: PlayerView; act: Act }) {
  * The lobby is a cinema. Friends arrive from their ticket into the audience; the host is
  * up in the projection booth, sending tickets and pulling the lever that rolls the film.
  */
-export function Lobby({ view, act, busy }: { view: PlayerView; act: Act; busy: boolean }) {
+export function Lobby({ view, act, busy, world = false }: { view: PlayerView; act: Act; busy: boolean; world?: boolean }) {
   const [copied, setCopied] = useState(false);
   const host = view.players.find((p) => p.isHost)?.name ?? "the host";
-  const url = () => `${window.location.origin}/r/${view.code}`;
+  const url = () => `${window.location.origin}/r/${view.code}${world ? "/world" : ""}`;
 
   const copy = async () => {
     await navigator.clipboard.writeText(url()).catch(() => undefined);
@@ -67,7 +67,7 @@ export function Lobby({ view, act, busy }: { view: PlayerView; act: Act; busy: b
   };
   const start = async () => {
     const ok = await act({ type: "start" });
-    if (ok) trackEvent("game_started", { case: view.case.id, players: view.players.length, mode: view.mode });
+    if (ok) trackEvent("game_started", { case: view.case.id, players: view.players.length, mode: view.mode, ...(world ? { world: true } : {}) });
     return ok;
   };
   const name = <MyName view={view} act={act} />;

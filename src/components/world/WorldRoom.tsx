@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useStore } from "zustand";
+import { Music } from "@/components/game/audio/sound";
+import { LiveProvider, useLive } from "@/components/game/live/useLive";
 import { myName, randomName, rememberName } from "@/components/game/names";
 import { useRoom } from "@/components/game/useRoom";
 import type { Panel } from "@/components/game/Investigation";
@@ -35,7 +37,7 @@ import { WorldRoomTags } from "./WorldRoomTags";
 import { WorldTags } from "./WorldTags";
 import { WorldContext } from "./useWorld";
 import { WorldConfrontation } from "./WorldConfrontation";
-import { WorldLobby, WorldPhaseLayer } from "./WorldPhases";
+import { WorldPhaseLayer } from "./WorldPhases";
 import { evidenceFonts } from "@/components/game/evidence/fonts";
 import { themeOf } from "@/components/game/themes";
 import { cx } from "@/lib/cx";
@@ -100,7 +102,11 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
   const plate = worldOf(caseId);
   const art = worldArt(caseId);
   const [store] = useState(() => createWorldStore());
-  const { status, error, join, act, busy } = useRoom(code, false);
+  const [liveUp, setLiveUp] = useState(false);
+  const { status, error, join, act, busy, nudge } = useRoom(code, liveUp);
+  const liveVoice = useLive(code, status.kind === "ready", nudge);
+  useEffect(() => setLiveUp(liveVoice.connected), [liveVoice.connected]);
+  useEffect(() => Music.duck(liveVoice.voice === "on"), [liveVoice.voice]);
   const [spot, setSpot] = useState<WorldSpotView | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [tool, setTool] = useState<WorldTool | null>(null);
@@ -271,7 +277,8 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
   }
 
   return (
-    <WorldContext.Provider value={store}>
+    <LiveProvider value={liveVoice}>
+      <WorldContext.Provider value={store}>
       {/* The case's own type and look, and the faces evidence is made with, as on the classic screens. */}
       <div className={cx(theme.font, evidenceFonts, theme.className)}>
         <div className="fixed inset-0 touch-none overflow-hidden bg-[linear-gradient(#030820,#141829)] text-cream select-none">
@@ -307,18 +314,19 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
             />
           )}
           {view && <WorldConfrontation plate={plate} view={view} act={act} busy={busy} quiet={panel === "solve"} onCallLie={() => setPanel("solve")} />}
-          {view?.phase === "lobby" && <WorldLobby view={view} act={act} busy={busy} />}
-          <WorldHud
-            code={code}
-            view={view}
-            cast={cast}
-            stickers={stickers}
-            minimap={<WorldMinimap plate={plate} picture={art.plateMap} mine={mine} />}
-            onSolve={() => setPanel("solve")}
-            personActions={personActions}
-            roleButtons={roleButtons}
-            quiet={tool?.kind === "interview"}
-          />
+          {(!view || view.phase === "investigation") && (
+            <WorldHud
+              code={code}
+              view={view}
+              cast={cast}
+              stickers={stickers}
+              minimap={<WorldMinimap plate={plate} picture={art.plateMap} mine={mine} />}
+              onSolve={() => setPanel("solve")}
+              personActions={personActions}
+              roleButtons={roleButtons}
+              quiet={tool?.kind === "interview"}
+            />
+          )}
 
           {status.kind === "needsJoin" && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
@@ -374,5 +382,6 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
         {view && <WorldPhaseLayer view={view} act={act} busy={busy} />}
       </div>
     </WorldContext.Provider>
+    </LiveProvider>
   );
 }

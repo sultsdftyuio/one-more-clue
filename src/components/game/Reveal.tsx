@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ButtonLink } from "@/components/ui/Button";
 import { trackEvent } from "@/lib/analytics";
+import { earnedTitlesFor, pressReviewFor } from "@/lib/game/credits";
 import type { PlayerView } from "@/lib/game/engine";
 import type { Beat } from "@/lib/game/types";
 import { CONFESSES } from "@/lib/game/voice";
@@ -12,7 +13,7 @@ import { EvidenceCard } from "./evidence/EvidenceCard";
 import { play } from "./audio/sound";
 import { FeedbackCard } from "./FeedbackCard";
 import { StoryPlayer } from "./story/StoryPlayer";
-import { Panel, SuspectPortrait } from "./parts";
+import { Avatar, Panel, SuspectPortrait } from "./parts";
 import { Icon, type IconName } from "./ui/Icon";
 
 const HEADLINES = {
@@ -23,15 +24,15 @@ const HEADLINES = {
   walkedOut: { stamp: "Walked out", text: "You had the right person, but you couldn't break their story." },
 };
 
-function Stars({ count }: { count: number }) {
+function PressStars({ count }: { count: number }) {
   return (
-    <p className="flex justify-center gap-1.5" aria-label={`${count} of 5 stars`}>
+    <span className="inline-flex items-center gap-1" aria-label={`${count} of 5 stars`}>
       {Array.from({ length: 5 }, (_, i) => (
-        <span key={i} className="animate-[star-in_0.5s_ease-out_both]" style={{ animationDelay: `${0.5 + i * 0.18}s` }}>
-          <Icon name="star" filled={i < count} className={cx("size-10 sm:size-12", i < count ? "text-mustard" : "text-cream/20")} />
+        <span key={i} className="animate-[star-in_0.5s_ease-out_both]" style={{ animationDelay: `${0.35 + i * 0.14}s` }}>
+          <Icon name="star" filled={i < count} className={cx("size-7 sm:size-8", i < count ? "text-[#D98A16]" : "text-ink/15")} />
         </span>
       ))}
-    </p>
+    </span>
   );
 }
 
@@ -75,7 +76,54 @@ function TeamChain({ view }: { view: PlayerView }) {
   );
 }
 
-export function Reveal({ view, act, busy }: { view: PlayerView; act: Act; busy: boolean }) {
+/**
+ * Tonight's Detectives: rolling / staggered cast credits giving every teammate their own
+ * earned honorific from the moves they made during the investigation.
+ */
+function CastCredits({ view }: { view: PlayerView }) {
+  const credits = useMemo(() => earnedTitlesFor(view), [view]);
+  return (
+    <section aria-label="Tonight's detectives" className="rounded-[2rem] border-[3px] border-ink bg-[#111526] p-5 text-cream shadow-card sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/10 pb-3">
+        <div>
+          <p className="text-[11px] font-extrabold tracking-[0.22em] text-mustard uppercase">Rolling credits</p>
+          <h2 className="font-display text-2xl sm:text-3xl">Tonight&apos;s Detectives</h2>
+        </div>
+        <p className="text-xs font-bold text-cream/55">Room {view.code}</p>
+      </div>
+      <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+        {credits.map((c, i) => {
+          const me = c.playerId === view.me.id;
+          return (
+            <li
+              key={c.playerId}
+              style={{ animationDelay: `${0.4 + i * 0.14}s` }}
+              className={cx(
+                "animate-[rise-in_0.45s_ease-out_both] flex items-start gap-3 rounded-2xl border-2 p-3.5",
+                me ? "border-mustard bg-mustard/10" : "border-white/12 bg-white/[0.04]",
+              )}
+            >
+              <Avatar name={c.name} index={i} size="md" />
+              <div className="min-w-0 flex-1">
+                <span className="inline-block rounded-full border border-ink bg-mustard px-2.5 py-0.5 text-[11px] font-black tracking-wide text-ink uppercase">
+                  {c.title}
+                </span>
+                <p className="mt-1 truncate font-display text-xl leading-tight text-cream">
+                  {c.name}
+                  {me && <span className="ml-1.5 font-sans text-xs font-extrabold text-mustard">(you)</span>}
+                </p>
+                <p className="text-xs font-extrabold text-cream/60">{c.roles.join(" · ") || "Detective"}</p>
+                <p className="mt-1 text-xs leading-snug font-semibold text-cream/80">{c.citation}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function Reveal({ view, act, busy, world = false }: { view: PlayerView; act: Act; busy: boolean; world?: boolean }) {
   const [showAll, setShowAll] = useState(false);
   const outcome = view.outcome!;
   const solution = view.solution!;
@@ -83,9 +131,10 @@ export function Reveal({ view, act, busy }: { view: PlayerView; act: Act; busy: 
   const report = outcome.report;
   const accused = view.case.suspects.find((s) => s.id === report?.suspectId);
   const headline = HEADLINES[outcome.kind];
+  const press = pressReviewFor(outcome, culprit.name, accused?.name);
   const game = useMemo(() => ({ view, act, busy, open: () => undefined }), [view, act, busy]);
 
-  // The confession plays once per device, with a sting; then the scores.
+  // The confession plays once per device, with a sting; then the morning paper & credits.
   const confessionKey = `omc-confession-${view.code}`;
   const [confession, setConfession] = useState(false);
   useEffect(() => {
@@ -114,7 +163,7 @@ export function Reveal({ view, act, busy }: { view: PlayerView; act: Act; busy: 
         ? [{ kind: "line", who: culprit.id, text: room?.walkout ?? "" }]
         : [...(crack ? [{ kind: "line" as const, who: culprit.id, text: crack.crack, shocked: true }] : []), { kind: "line", who: culprit.id, text: CONFESSES, shocked: true }, ...solution.confession];
   const confessionBeats: Beat[] = [
-    { kind: "title", text: headline.stamp, sub: outcome.kind === "wrong" && accused ? `You accused ${accused.name}.` : (view.deadline?.lost ?? headline.text) },
+    { kind: "title", text: headline.stamp, sub: outcome.kind === "wrong" && accused ? `You accused ${accused.name}.` : (outcome.kind === "tooLate" ? (view.deadline?.lost ?? headline.text) : headline.text) },
     ...lastWords,
   ];
 
@@ -133,8 +182,9 @@ export function Reveal({ view, act, busy }: { view: PlayerView; act: Act; busy: 
       players: view.players.length,
       hints: view.hintsUsed,
       mode: view.mode,
+      ...(world ? { world: true } : {}),
     });
-  }, [outcome, view.case.id, view.code, view.hintsUsed, view.mode, view.players.length, view.startedAt]);
+  }, [outcome, view.case.id, view.code, view.hintsUsed, view.mode, view.players.length, view.startedAt, world]);
 
   const breakdown = [
     { ok: outcome.score.culprit, label: "Named the culprit", worth: 2 },
@@ -143,37 +193,98 @@ export function Reveal({ view, act, busy }: { view: PlayerView; act: Act; busy: 
     { ok: outcome.score.sharp, label: view.case.confrontation ? "Sharp: no wrong answers, at most 1 hint, no walkout" : "Sharp: no wrong answers, at most 1 hint", worth: 1 },
   ];
 
+  const solved = outcome.kind === "solved";
+
   return (
     <GameProvider value={game}>
       {confession && (
-        <StoryPlayer beats={confessionBeats} suspects={view.case.suspects} onDone={closeConfession} finishLabel="See how you did" caseId={view.case.id} loud={carriesSound(view)} />
+        <StoryPlayer beats={confessionBeats} suspects={view.case.suspects} onDone={closeConfession} finishLabel="Read the morning paper" caseId={view.case.id} loud={carriesSound(view)} />
       )}
       <div className="mx-auto grid max-w-3xl grid-cols-1 gap-6 pb-12">
-        <section className="relative overflow-hidden rounded-[2rem] border-[3px] border-ink bg-[radial-gradient(circle_at_50%_0%,#3a3f78,#12152b_70%)] p-6 text-center shadow-card sm:p-8">
-          <p className="text-xs font-extrabold tracking-[0.25em] text-mustard uppercase">{view.case.code} · The reveal</p>
-          <p
-            className={cx(
-              "mx-auto mt-7 inline-block -rotate-6 animate-stamp rounded-2xl border-4 px-5 py-1 font-display text-3xl uppercase sm:text-5xl",
-              outcome.kind === "solved" ? "border-teal text-teal" : "border-coral text-coral",
-            )}
-          >
-            {headline.stamp}
-          </p>
-          <p className="mt-4 text-lg font-bold text-cream/80">
-            {outcome.kind === "wrong" && accused ? `You accused ${accused.name}. ` : ""}
-            {view.deadline?.lost ?? headline.text}
-          </p>
-          <div className="mt-5">
-            <Stars count={outcome.score.stars} />
+        {/* Front-Page Morning Newspaper Review */}
+        <article
+          aria-label="The Morning Clue front-page review"
+          className="relative overflow-hidden rounded-[1.75rem] border-[3px] border-ink bg-[#F5EFE2] p-5 text-ink shadow-card sm:p-8"
+        >
+          {/* Masthead */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink pb-2 text-[11px] font-black tracking-[0.18em] text-ink/70 uppercase">
+            <span>{view.case.code} · {view.case.title}</span>
+            <span>{press.edition}</span>
+            <span>{duration(view) ? `SOLVED IN ${duration(view)!.toUpperCase()}` : "DAWN PRESS"}</span>
+          </div>
+          <div className="border-b-[4px] border-double border-ink py-3 text-center">
+            <p className="font-display text-3xl tracking-tight text-ink uppercase sm:text-5xl">The Morning Clue</p>
           </div>
 
-          <SuspectPortrait suspect={culprit} mood="cracked" className="mx-auto mt-6 w-32 animate-pop-in [animation-delay:1.4s] sm:w-40" />
-          <p className="font-display text-4xl text-mustard text-pop">It was {culprit.name}.</p>
-          <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed font-semibold text-cream/90">{solution.explanation}</p>
-        </section>
+          {/* Press Star Review Ribbon + Angled Verdict Stamp */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-[#EBE2CE] px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <PressStars count={outcome.score.stars} />
+                <span className="rounded-full border border-ink bg-cream px-2 py-0.5 font-mono text-xs font-black">
+                  {outcome.score.stars}/5 PRESS RATING
+                </span>
+              </div>
+              <p className="mt-1 text-sm font-extrabold text-ink/80 italic">&ldquo;{press.quote}&rdquo;</p>
+            </div>
+            <span
+              className={cx(
+                "shrink-0 -rotate-6 animate-stamp rounded-xl border-[3px] px-3.5 py-1 font-display text-xl uppercase sm:text-2xl",
+                solved ? "border-[#147A68] bg-[#D9F4EC] text-[#0E5C4E]" : "border-[#C73E32] bg-[#FCE1DD] text-[#A82D22]",
+              )}
+            >
+              {press.stamp}
+            </span>
+          </div>
+
+          {/* Banner Headline */}
+          <div className="mt-5 border-b-2 border-ink/20 pb-4">
+            <h1 className="font-display text-3xl leading-[1.05] text-ink sm:text-5xl">{press.headline}</h1>
+            <p className="mt-2 text-base font-extrabold text-ink/75 sm:text-lg">{press.dek}</p>
+          </div>
+
+          {/* Two-column newspaper story + culprit halftone mugshot */}
+          <div className="mt-5 grid items-start gap-5 sm:grid-cols-12">
+            <figure className="mx-auto w-44 shrink-0 rounded-2xl border-[3px] border-ink bg-[#E5DBC5] p-3 text-center shadow-pop-sm sm:col-span-4 sm:w-full">
+              <div className="overflow-hidden rounded-xl border-2 border-ink bg-[#1C223D] pt-2">
+                <SuspectPortrait suspect={culprit} mood={solved ? "cracked" : "smug"} className="mx-auto w-28 sm:w-32" />
+              </div>
+              <figcaption className="mt-2 leading-tight">
+                <span className="block font-display text-lg text-ink">{culprit.name}</span>
+                {culprit.role && <span className="block text-xs font-extrabold text-ink/65 uppercase">{culprit.role}</span>}
+              </figcaption>
+            </figure>
+
+            <div className="grid gap-3 text-base leading-relaxed font-semibold text-ink/90 sm:col-span-8 sm:text-[1.05rem]">
+              {outcome.kind === "tooLate" && view.deadline?.lost && (
+                <p className="rounded-xl border-2 border-ink/25 bg-[#FCE1DD] px-3.5 py-2.5 text-sm font-extrabold text-[#7D2018]">
+                  {view.deadline.lost}
+                </p>
+              )}
+              <p className="leading-relaxed">
+                {solution.explanation}
+              </p>
+              <div className="mt-1 grid grid-cols-3 gap-2 border-t-2 border-ink/15 pt-3 text-center">
+                {[
+                  { label: "Time", value: duration(view) ?? "–" },
+                  { label: "Hints used", value: String(view.hintsUsed) },
+                  { label: "Wrong calls", value: String(view.wrongAnswers) },
+                ].map((s) => (
+                  <div key={s.label} className="rounded-xl border-2 border-ink bg-cream px-2 py-1.5">
+                    <dd className="font-display text-xl text-ink">{s.value}</dd>
+                    <dt className="text-[11px] font-extrabold text-ink/60 uppercase">{s.label}</dt>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </article>
+
+        {/* Rolling / Staggered Detective Credits with Earned Titles */}
+        <CastCredits view={view} />
 
         {outcome.kind !== "gaveUp" && outcome.kind !== "tooLate" && (
-          <Panel title="Your score">
+          <Panel title="Star breakdown">
             <ul className="grid gap-2">
               {breakdown.map((b) => (
                 <li key={b.label} className="flex items-center gap-3 rounded-2xl bg-night/40 px-3 py-2">
@@ -189,18 +300,6 @@ export function Reveal({ view, act, busy }: { view: PlayerView; act: Act; busy: 
                 </li>
               ))}
             </ul>
-            <dl className="mt-5 grid grid-cols-3 gap-2 text-center">
-              {[
-                { label: "Time", value: duration(view) ?? "–" },
-                { label: "Hints", value: String(view.hintsUsed) },
-                { label: "Wrong answers", value: String(view.wrongAnswers) },
-              ].map((s) => (
-                <div key={s.label} className="rounded-2xl border-[3px] border-ink bg-cream p-2 text-ink">
-                  <dd className="font-display text-2xl">{s.value}</dd>
-                  <dt className="text-xs font-extrabold text-ink/60">{s.label}</dt>
-                </div>
-              ))}
-            </dl>
           </Panel>
         )}
 
@@ -240,7 +339,7 @@ export function Reveal({ view, act, busy }: { view: PlayerView; act: Act; busy: 
         </section>
 
         <div className="flex flex-wrap justify-center gap-3">
-          <ButtonLink href="/host">Host another case</ButtonLink>
+          <ButtonLink href={world ? `/world/${view.case.id}` : "/host"}>{world ? "Play again in the building" : "Host another case"}</ButtonLink>
           <ButtonLink href="/" variant="secondary">
             Back home
           </ButtonLink>

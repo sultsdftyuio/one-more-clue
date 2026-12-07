@@ -8,7 +8,7 @@
  * No React, no Phaser and no `@/` imports, so `node --test` can load it.
  */
 import { case001Building } from "../../data/cases/case-001.building.ts";
-import type { CaseWorld } from "../game/types.ts";
+import type { CaseWorld, WorldLook } from "../game/types.ts";
 import type { Mood } from "./sprites.ts";
 
 export type WorldRoom = {
@@ -86,15 +86,17 @@ export type WorldPlate = {
   people: WorldPerson[];
   occluders: WorldOccluder[];
   ambience: WorldAmbience;
+  /** Non-clue props in the rooms with a short flavour remark when inspected up close. */
+  looks: WorldLook[];
   /** The ways between rooms (doors, stairs), for the rewind's ghosts to walk (W4). */
   links: { from: string; to: string; path: [number, number][] }[];
 };
 
 /** The rooms in the building (away rooms aren't on the plate) and the plate's size, from the case's world, with each room's light. */
-function fromWorld(world: Pick<CaseWorld, "rooms" | "plate" | "links">, lights: Record<string, number>) {
+function fromWorld(world: Pick<CaseWorld, "rooms" | "plate" | "links" | "looks">, lights: Record<string, number>) {
   const rooms = world.rooms.flatMap((r) => (r.box ? [{ id: r.id, name: r.name, ...r.box, light: lights[r.id] ?? 0xffffff }] : []));
   const links = world.links.map(({ from, to, path }) => ({ from, to, path }));
-  return { extent: world.plate.extent, pxPerCm: world.plate.pxPerCm, size: world.plate.size, tiles: world.plate.tiles, rooms, links };
+  return { extent: world.plate.extent, pxPerCm: world.plate.pxPerCm, size: world.plate.size, tiles: world.plate.tiles, rooms, links, looks: world.looks ?? [] };
 }
 
 /** Where a suspect waits and how they look, from the case's world. */
@@ -129,7 +131,7 @@ const case001: WorldPlate = {
     { id: "sam", x: 1238, z: 306, detective: true, delay: 0.5 },
     { id: "rena", ...standing(case001Building, "rectangle"), delay: 1.1 },
     { id: "ozzy", ...standing(case001Building, "circle"), behind: true, delay: 1.7 },
-    { id: "ali", x: 1208, z: 6, detective: true, delay: 0.3 },
+    { id: "ali", x: 1118, z: 6, detective: true, delay: 0.3 },
     { id: "squires", ...standing(case001Building, "square"), delay: 1.0 },
   ],
   // The furniture people can stand behind: art/world/front.json, which a test keeps this the same as. Each one is

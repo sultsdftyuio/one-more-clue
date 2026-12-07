@@ -55,7 +55,7 @@ export type WorldState = {
   /** A walk asked for and not yet taken by the scene: who, and the x (cm) to walk to on their floor. */
   walkRequest: { id: string; x: number } | null;
   /** My detective started (`to` set) or finished (`to` null) a walk: the scene reports it, presence sends it. */
-  myWalk: { x: number; z: number; to: number | null; n: number } | null;
+  myWalk: { x: number; z: number; to: number | null; run?: boolean; n: number } | null;
   /** Teammates' moves heard on the live channel, waiting for the scene. `snap` moves them there at once. */
   remote: RemoteMove[];
   /** What teammates are doing, by detective ("at Priya's laptop"). */
@@ -76,9 +76,11 @@ export type WorldState = {
   /** Who is talking right now (a speech bubble is up), by person id, until when (Date.now ms): they bob as they talk. */
   talking: Record<string, number>;
   /** The thing my detective is standing at and can use, for the glow on it and the key bubble over it. */
-  near: { kind: "spot" | "job" | "person"; id: string } | null;
+  near: { kind: "spot" | "job" | "person" | "look"; id: string } | null;
   /** Walking with keys or the on-screen buttons: -1 left, 1 right, 0 standing (held, so it lasts while held). */
   steer: number;
+  /** Running (Shift on keyboard, double-tap or sprint toggle on touch): moves at RUN_CM_PER_S. */
+  run: boolean;
   /** Take the stairs here: up (1) or down (-1), once, waiting for the scene. */
   climb: { dir: 1 | -1; n: number } | null;
   /** The Photographer's last flash (W5.1): the room it lit, who fired it, and when (Date.now). */
@@ -88,7 +90,7 @@ export type WorldState = {
   status: WorldStatus;
 };
 
-export type RemoteMove = { id: string; x: number; z: number; to: number | null; snap: boolean };
+export type RemoteMove = { id: string; x: number; z: number; to: number | null; snap: boolean; run?: boolean };
 /** `note` is a ping this phone made for itself (a hand-off, W5.5), with what to say instead of "look here". */
 export type Ping = { by: string; spot: string | null; x: number; z: number; at: number; note?: string };
 
@@ -110,7 +112,7 @@ export type WorldActions = {
   /** Asks the scene to walk someone along their floor to x; a newer request replaces one not yet taken. */
   walk(id: string, x: number): void;
   takeWalk(): { id: string; x: number } | null;
-  reportWalk(walk: { x: number; z: number; to: number | null }): void;
+  reportWalk(walk: { x: number; z: number; to: number | null; run?: boolean }): void;
   pushRemote(move: RemoteMove): void;
   takeRemote(): RemoteMove[];
   setPresenceStatus(id: string, status: string): void;
@@ -128,6 +130,7 @@ export type WorldActions = {
   setGhosts(ghosts: Ghost[]): void;
   addFlash(flash: { room: string; by: string; at: number }): void;
   setSteer(dx: number): void;
+  setRun(run: boolean): void;
   setTalking(id: string, until: number): void;
   setNear(near: WorldState["near"]): void;
   requestClimb(dir: 1 | -1): void;
@@ -164,6 +167,7 @@ export function createWorldStore(initial: Partial<WorldState> = {}) {
     flash: null,
     thenNow: null,
     steer: 0,
+    run: false,
     climb: null,
     talking: {},
     near: null,
@@ -255,6 +259,9 @@ export function createWorldStore(initial: Partial<WorldState> = {}) {
     setSteer: (dx) => {
       const steer = Math.sign(dx);
       if (get().steer !== steer) set({ steer });
+    },
+    setRun: (run) => {
+      if (get().run !== run) set({ run });
     },
     setTalking: (id, until) => set({ talking: { ...get().talking, [id]: until } }),
     setNear: (near) => {

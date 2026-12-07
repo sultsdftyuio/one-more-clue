@@ -10,8 +10,9 @@ import { isZoomedOut, roomInView } from "@/lib/world/camera";
 import type { WorldPlate } from "@/lib/world/plates";
 import type { WorldStore } from "@/lib/world/store";
 
-/** How far apart footsteps fall while your detective walks. */
+/** How far apart footsteps fall while your detective walks or runs. */
 const STEP_MS = 320;
+const RUN_AUDIO_MS = 195;
 
 /** The room tone for each kind of room: rain on the building (muffled indoors) and the hum of what's running there. */
 function toneOf(plate: WorldPlate, room: string | null, zoomedOut: boolean, rainy: boolean) {
@@ -97,7 +98,8 @@ export function useWorldSound(store: WorldStore, plate: WorldPlate | null, view:
         const a = s.positions[me];
         const b = prev.positions[me];
         const now = performance.now();
-        if ((a.x !== b.x || a.z !== b.z) && now - lastStep > STEP_MS) {
+        const gap = s.run ? RUN_AUDIO_MS : STEP_MS;
+        if ((a.x !== b.x || a.z !== b.z) && now - lastStep > gap) {
           lastStep = now;
           play("step");
         }

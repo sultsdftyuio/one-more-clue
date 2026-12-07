@@ -256,9 +256,17 @@ export type CaseWorld = {
    * evidence the topic comes from: nothing in the world may hint at what isn't in the case file.
    */
   soreSpots: Record<string, { topic: string; about: string[] }>;
+  /**
+   * Non-clue things in the rooms that players can inspect in passing for a one-line observation ("Poor fern. Nobody's
+   * watered it all week."). Safe in the browser: nothing here is evidence or hints at the culprit.
+   */
+  looks?: WorldLook[];
   /** The weather, the time on the clocks, and each room's lights. */
   ambience: { weather: "clear" | "rain" | "snow" | "storm"; time: string; lights: Record<string, "on" | "dim" | "off"> };
 };
+
+/** A painted prop in a room with a short flavour remark when inspected up close. */
+export type WorldLook = { id: string; name: string; room: string; x: number; z: number; line: string };
 
 /** A box in world cm. */
 export type WorldBox = { x0: number; x1: number; z0: number; z1: number };

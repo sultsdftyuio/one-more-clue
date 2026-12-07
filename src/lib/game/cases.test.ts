@@ -664,6 +664,8 @@ test("side jobs start at real spots, and every suspect has a sore spot, innocent
   says(brokenWorld((w) => (w.soreSpots.circle.about = ["a-made-up-clue"])), `comes from "a-made-up-clue", which doesn't exist`);
   says(brokenWorld((w) => delete w.people.square), `suspect "square" isn't anywhere in the world`);
   says(brokenWorld((w) => (w.people.circle.room = "lab4")), `suspect "circle" isn't inside "lab4"`);
+  says(brokenWorld((w) => w.looks!.push({ id: "bad", name: "Thing", room: "lab4", x: 100, z: 400, line: "Hmm." })), `look "bad" isn't inside "lab4"`);
+  says(brokenWorld((w) => (w.looks![0].line = "   ")), `has no line`);
 });
 
 test("the world scene draws the case's own building: its rooms and where its suspects stand", () => {

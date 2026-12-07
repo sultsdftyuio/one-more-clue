@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { worldOf } from "./plates.ts";
-import { FRAMES, frameOf, MOODS, PER_SHEET, poseAt, SHEET_GAP, SHEETS, STEP_MS, TILE, WALK_CYCLE } from "./sprites.ts";
+import { FRAMES, frameOf, MOODS, PER_SHEET, poseAt, RUN_CM_PER_S, RUN_STEP_MS, SHEET_GAP, SHEETS, STEP_MS, TILE, WALK_CM_PER_S, WALK_CYCLE } from "./sprites.ts";
 
 const plate = worldOf("case-001")!;
 
@@ -33,4 +33,7 @@ test("standing shows the mood; walking plays wide stance, left foot up, wide sta
   const steps = [0, 1, 2, 3, 4].map((n) => poseAt("idle", n * STEP_MS + 1));
   assert.deepEqual(steps, ["walk-a", "walk-b", "walk-a", "walk-c", "walk-a"]);
   assert.equal(poseAt("smug", 0), "walk-a", "a walk starts in the wide stance, whatever the mood");
+  assert.ok(RUN_CM_PER_S > WALK_CM_PER_S * 1.8, "running is nearly twice walking speed");
+  const runSteps = [0, 1, 2, 3].map((n) => poseAt("idle", n * RUN_STEP_MS + 1, true));
+  assert.deepEqual(runSteps, ["walk-a", "walk-b", "walk-a", "walk-c"]);
 });

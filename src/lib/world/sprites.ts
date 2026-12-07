@@ -12,11 +12,13 @@ export const MOODS: Mood[] = ["idle", "nervous", "smug", "shocked", "cracked"];
 export type Step = "walk-a" | "walk-b" | "walk-c";
 export type Pose = Mood | Step;
 
-/** The walk plays a, b, a, c, each for STEP_MS. */
+/** The walk plays a, b, a, c, each for STEP_MS (or RUN_STEP_MS while running). */
 export const WALK_CYCLE: Step[] = ["walk-a", "walk-b", "walk-a", "walk-c"];
 export const STEP_MS = 130;
-/** Walking pace in cm per second: an unhurried stroll, a step every 130 ms. */
+export const RUN_STEP_MS = 78;
+/** Walking pace in cm per second: an unhurried stroll (135), or a brisk jog when holding Shift / double-tapping (265). */
 export const WALK_CM_PER_S = 135;
+export const RUN_CM_PER_S = 265;
 
 /** One tile, in px, and the space round it on a sheet. */
 export const TILE = { w: 300, h: 420 };
@@ -43,8 +45,9 @@ export function frameOf(id: string, pose: Pose): { sheet: number; frame: number 
   return n < 0 ? null : { sheet: Math.floor(n / PER_SHEET), frame: n % PER_SHEET };
 }
 
-/** The pose for someone: their mood while standing, or the walk's picture for how long they've been walking. */
-export function poseAt(mood: Mood, walkingMs: number | null): Pose {
+/** The pose for someone: their mood while standing, or the walk's picture for how long they've been moving. */
+export function poseAt(mood: Mood, walkingMs: number | null, running = false): Pose {
   if (walkingMs === null) return mood;
-  return WALK_CYCLE[Math.floor(Math.max(0, walkingMs) / STEP_MS) % WALK_CYCLE.length];
+  const stepMs = running ? RUN_STEP_MS : STEP_MS;
+  return WALK_CYCLE[Math.floor(Math.max(0, walkingMs) / stepMs) % WALK_CYCLE.length];
 }

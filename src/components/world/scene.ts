@@ -29,7 +29,7 @@ import { drawOrder, FEET, lightAt, outlineBox, personAt, spriteOf, toPlate, type
 import { floorSpan, stairsFrom } from "@/lib/world/steer";
 import { Gestures, type GestureEvent } from "@/lib/world/gestures";
 import type { WorldPerson, WorldPlate } from "@/lib/world/plates";
-import { frameOf, poseAt, SHEET_GAP, SHEETS, TILE, WALK_CM_PER_S, type Pose } from "@/lib/world/sprites";
+import { frameOf, poseAt, RUN_CM_PER_S, SHEET_GAP, SHEETS, TILE, WALK_CM_PER_S, type Pose } from "@/lib/world/sprites";
 import type { CameraTarget, WorldStore } from "@/lib/world/store";
 import { Ambience } from "./ambience";
 import { ghostsAt, type Ghost } from "@/lib/world/rewind";
@@ -89,6 +89,7 @@ type Person = {
   /** The rest of a walk that leaves the floor (the stairs), point by point, when taking one. */
   route: [number, number][] | null;
   walkingSince: number | null;
+  running: boolean;
   facing: 1 | -1;
   pose: Pose | null;
   /** When they next glance the other way while standing (scene time, ms). */
@@ -206,6 +207,7 @@ class BuildingScene extends Phaser.Scene {
         hopFrom: null,
         lastMood: null,
         walkingSince: null,
+        running: false,
         facing: 1,
         pose: null,
         tint: light,
@@ -310,13 +312,15 @@ class BuildingScene extends Phaser.Scene {
     let moved = false;
     for (const p of this.people) {
       if (p.target !== null) {
-        const step = (WALK_CM_PER_S * dt) / 1000;
+        const pace = p.running ? RUN_CM_PER_S : WALK_CM_PER_S;
+        const step = (pace * dt) / 1000;
         const left = p.target - p.at.x;
         p.facing = left < 0 ? -1 : 1;
         if (Math.abs(left) <= step) {
           p.at = { x: p.target, z: p.at.z };
           p.target = null;
           p.walkingSince = null;
+          p.running = false;
           if (p.id === state.me) state.reportWalk({ x: p.at.x, z: p.at.z, to: null });
         } else {
           p.at = { x: p.at.x + Math.sign(left) * step, z: p.at.z };
@@ -324,7 +328,7 @@ class BuildingScene extends Phaser.Scene {
         moved = true;
       }
       const mood = state.moods[p.id] ?? p.def.mood ?? "idle";
-      const pose = poseAt(mood, p.walkingSince === null ? null : time - p.walkingSince);
+      const pose = poseAt(mood, p.walkingSince === null ? null : time - p.walkingSince, p.running);
       if (pose !== p.pose) {
         const frame = frameOf(p.id, pose);
         if (frame) p.image.setTexture(`cast-${frame.sheet}`, frame.frame);
@@ -342,8 +346,9 @@ class BuildingScene extends Phaser.Scene {
       let lean = 0;
       if (p.walkingSince !== null) {
         const t = (time - p.walkingSince) / 1000;
-        lift = Math.abs(Math.sin(t * Math.PI * 2.4)) * p.height * 0.03;
-        lean = Math.sin(t * Math.PI * 2.4) * 0.035;
+        const freq = p.running ? 3.8 : 2.4;
+        lift = Math.abs(Math.sin(t * Math.PI * freq)) * p.height * (p.running ? 0.044 : 0.03);
+        lean = Math.sin(t * Math.PI * freq) * (p.running ? 0.05 : 0.035) + (p.running ? p.facing * 0.035 : 0);
       } else {
         lean = Math.sin(((time + p.phase * 3) / 2600) * Math.PI * 2) * 0.018;
         const mine = p.id === state.me;
@@ -476,28 +481,32 @@ class BuildingScene extends Phaser.Scene {
 
   /** Which way my detective was last walking under the keys or buttons, so a change is told to teammates once. */
   private steering = 0;
+  private steeringRun = false;
 
   /**
-   * My own detective under the keys or the on-screen buttons: held left or right, they walk along their floor and the
-   * camera goes with them; up or down at the stairs walks them along the stairs to the other floor. Teammates see it
-   * as ordinary walks: a heading when they start or turn, the spot where they stop.
+   * My own detective under the keys or the on-screen buttons: held left or right, they walk (or run with Shift / sprint)
+   * along their floor and the camera goes with them; up or down at the stairs walks them along the stairs to the other
+   * floor. Teammates see it as ordinary walks: a heading when they start or turn, the spot where they stop.
    */
   private steerMe(state: ReturnType<WorldStore["getState"]>, time: number, dt: number) {
     const { plate } = this.options;
     const p = state.me ? this.people.find((q) => q.id === state.me) : undefined;
     if (!p) return;
-    const step = (WALK_CM_PER_S * dt) / 1000;
+    const running = state.run;
+    const step = ((running ? RUN_CM_PER_S : WALK_CM_PER_S) * dt) / 1000;
     const climb = state.takeClimb();
     if (climb && !p.route) {
       const path = stairsFrom(plate, p.at, climb);
       if (path) {
         p.route = path;
         p.target = null;
+        p.running = running;
         p.walkingSince ??= time;
         this.follow(p.id);
       }
     }
     if (p.route) {
+      p.running = running;
       const [nx, nz] = p.route[0];
       const dx = nx - p.at.x;
       const dz = nz - p.at.z;
@@ -509,7 +518,9 @@ class BuildingScene extends Phaser.Scene {
         if (!p.route.length) {
           p.route = null;
           p.walkingSince = null;
+          p.running = false;
           this.steering = 0;
+          this.steeringRun = false;
           state.reportWalk({ x: p.at.x, z: p.at.z, to: null });
         }
       } else {
@@ -525,48 +536,60 @@ class BuildingScene extends Phaser.Scene {
       const x = clamp(p.at.x + dir * step, span.x0, span.x1);
       p.target = null;
       p.facing = dir < 0 ? -1 : 1;
+      p.running = running;
       if (x !== p.at.x) {
         p.walkingSince ??= time;
         p.at = { x, z: p.at.z };
         this.placed = true;
-      } else p.walkingSince = null;
-      if (this.steering !== dir) {
+      } else {
+        p.walkingSince = null;
+        p.running = false;
+      }
+      if (this.steering !== dir || this.steeringRun !== running) {
         this.steering = dir;
-        state.reportWalk({ x: p.at.x, z: p.at.z, to: dir > 0 ? span.x1 : span.x0 });
+        this.steeringRun = running;
+        state.reportWalk({ x: p.at.x, z: p.at.z, to: dir > 0 ? span.x1 : span.x0, run: running });
         if (this.following !== p.id) this.follow(p.id);
       }
     } else if (this.steering !== 0) {
       this.steering = 0;
+      this.steeringRun = false;
       p.walkingSince = null;
+      p.running = false;
       state.reportWalk({ x: p.at.x, z: p.at.z, to: null });
     }
   }
 
   /** Starts someone walking along their floor to x (cm). */
-  private walkTo(id: string, x: number, time: number) {
+  private walkTo(id: string, x: number, time: number, run = false) {
     const p = this.people.find((q) => q.id === id);
-    if (!p || Math.abs(x - p.at.x) < 2) return;
+    if (!p || Math.abs(x - p.at.x) < 2) {
+      if (p) p.running = false;
+      return;
+    }
     p.target = x;
+    p.running = run;
     if (p.walkingSince === null) p.walkingSince = time;
     // My own walks go out on the live channel (presence.ts), so teammates see them.
     const state = this.options.store.getState();
-    if (id === state.me) state.reportWalk({ x: p.at.x, z: p.at.z, to: x });
+    if (id === state.me) state.reportWalk({ x: p.at.x, z: p.at.z, to: x, run });
   }
 
   /**
    * A teammate's move from the live channel: far from where we draw them (or another floor, or a hello), they're
    * put there at once; then they walk to where they're heading, at the same pace they walk on their own phone.
    */
-  private remoteMove(move: { id: string; x: number; z: number; to: number | null; snap: boolean }, time: number) {
+  private remoteMove(move: { id: string; x: number; z: number; to: number | null; snap: boolean; run?: boolean }, time: number) {
     const p = this.people.find((q) => q.id === move.id);
     if (!p || move.id === this.options.store.getState().me) return;
     if (move.snap || Math.abs(p.at.z - move.z) > 50 || Math.abs(p.at.x - move.x) > 120) {
       p.at = { x: move.x, z: move.z };
       p.target = null;
       p.walkingSince = null;
+      p.running = false;
       this.placed = true;
     }
-    this.walkTo(p.id, move.to ?? move.x, time);
+    this.walkTo(p.id, move.to ?? move.x, time, Boolean(move.run));
   }
 
   /** Frames drawn over the last second, and the slowest, for the frame meter. */

@@ -40,4 +40,18 @@ test("what's in reach: the nearest thing on your own floor, within arm's length"
   ];
   assert.equal(nearest(plate, { x: 1593, z: 6 }, lobby)?.id, "penalty-ozzy");
   assert.equal(nearest(plate, { x: 1568, z: 6 }, lobby)?.id, "squires");
+
+  // Flavour props (`look`) show up when you pass them, and step aside whenever a real clue, side job or suspect is near.
+  const office: Reachable[] = [
+    { kind: "spot", id: "filing-cabinet", x: 204, room: "office", label: "Filing cabinet" },
+    { kind: "look", id: "office-bookcase", x: 245, room: "office", label: "Bookcase" },
+  ];
+  assert.equal(nearest(plate, { x: 235, z: 306 }, office)?.id, "filing-cabinet", "real spots beat flavour props");
+  assert.equal(nearest(plate, { x: 295, z: 306 }, office)?.id, "office-bookcase", "alone, the flavour prop is in reach");
+});
+
+test("Ali starts at the foot of the lobby stairs, clear of reception", () => {
+  const ali = plate.people.find((p) => p.id === "ali")!;
+  assert.ok(stairsFrom(plate, ali, 1), "Ali can go straight upstairs from their starting spot");
+  assert.ok(ali.x < 1176, "Ali stands clear of the reception desk");
 });

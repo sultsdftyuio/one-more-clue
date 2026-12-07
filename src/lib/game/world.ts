@@ -28,6 +28,7 @@ export function checkWorld(caseFile: CaseFile): string[] {
   unique("floor", world.floors.map((f) => f.id));
   unique("spot", world.spots.map((s) => s.id));
   unique("side job", world.sideJobs.map((j) => j.id));
+  unique("look", (world.looks ?? []).map((l) => l.id));
 
   // The plate: its pixels cover its extent exactly.
   const { plate } = world;
@@ -171,6 +172,13 @@ export function checkWorld(caseFile: CaseFile): string[] {
     problems.push(`the world's clock time "${world.ambience.time}" can't be read`);
   }
   for (const id of Object.keys(world.ambience.lights)) if (!rooms.get(id)?.box) problems.push(`the lights are set for "${id}", which isn't a room in the building`);
+  for (const look of world.looks ?? []) {
+    const room = rooms.get(look.room);
+    if (!look.name.trim()) problems.push(`look "${look.id}" has no name`);
+    if (!look.line.trim()) problems.push(`look "${look.id}" has no line`);
+    if (!room?.box) problems.push(`look "${look.id}" is in "${look.room}", which isn't a room in the building`);
+    else if (!inside(room.box, look.x, look.z)) problems.push(`look "${look.id}" isn't inside "${look.room}"`);
+  }
   return problems;
 }
 

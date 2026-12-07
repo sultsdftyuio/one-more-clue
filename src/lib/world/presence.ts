@@ -40,6 +40,7 @@ export class WorldPresence {
   private seq = 0;
   private lastSent = -Infinity;
   private walkingTo: number | null = null;
+  private running = false;
   private status = "";
   private here: Spot | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -113,10 +114,11 @@ export class WorldPresence {
     this.o.transport.send({ k: "cursor", id: this.o.me.id, m: c.minute, f: c.frozen });
   }
 
-  private walked(walk: { x: number; z: number; to: number | null }) {
+  private walked(walk: { x: number; z: number; to: number | null; run?: boolean }) {
     this.walkingTo = walk.to;
+    this.running = Boolean(walk.run && walk.to !== null);
     this.here = { x: walk.x, z: walk.z };
-    this.send(walk.x, walk.z, walk.to);
+    this.send(walk.x, walk.z, walk.to, this.running);
     this.remember();
   }
 
@@ -124,13 +126,13 @@ export class WorldPresence {
     this.here = at;
     if (this.walkingTo === null) return;
     if (this.o.now() - this.lastSent < 1000 / MOVE_HZ) return;
-    this.send(at.x, at.z, this.walkingTo);
+    this.send(at.x, at.z, this.walkingTo, this.running);
   }
 
-  private send(x: number, z: number, to: number | null) {
+  private send(x: number, z: number, to: number | null, run = false) {
     const { me, transport, roomAt, now } = this.o;
     this.lastSent = now();
-    transport.send({ k: "pos", id: me.id, n: ++this.seq, t: now(), x, z, r: roomAt(x, z), ...(to === null ? {} : { to }) });
+    transport.send({ k: "pos", id: me.id, n: ++this.seq, t: now(), x, z, r: roomAt(x, z), ...(to === null ? {} : { to, ...(run ? { run: true } : {}) }) });
   }
 
   /** What late joiners get in my hello. */
@@ -147,7 +149,7 @@ export class WorldPresence {
     if (!sticker) return;
     if (message.k === "pos" || message.k === "hello") {
       if (message.k === "hello") store.getState().setPresenceStatus(sticker, message.s);
-      this.place(message.id, message.x, message.z, message.k === "pos" ? (message.to ?? null) : null, message.k === "hello");
+      this.place(message.id, message.x, message.z, message.k === "pos" ? (message.to ?? null) : null, message.k === "hello", message.k === "pos" ? Boolean(message.run) : false);
     } else if (message.k === "status") {
       store.getState().setPresenceStatus(sticker, message.s);
     } else if (message.k === "cursor") {
@@ -159,10 +161,10 @@ export class WorldPresence {
     }
   }
 
-  private place(playerId: string, x: number, z: number | undefined, to: number | null, snap: boolean) {
+  private place(playerId: string, x: number, z: number | undefined, to: number | null, snap: boolean, run = false) {
     const sticker = this.o.stickerOf(playerId);
     if (!sticker || playerId === this.o.me.id || z === undefined) return;
-    this.o.store.getState().pushRemote({ id: sticker, x, z, to, snap });
+    this.o.store.getState().pushRemote({ id: sticker, x, z, to, snap, ...(run ? { run: true } : {}) });
   }
 
   private state(state: TransportState) {

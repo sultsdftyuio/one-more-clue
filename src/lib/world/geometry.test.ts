@@ -172,6 +172,14 @@ test("no spot covers someone standing in the building, so tapping a person never
       assert.equal(personAt(plate, p.x + dx, p.y + dy), null, `${spot.id} sits on someone`);
     }
   }
+  // Every room has at least two flavour look-at props, and none sits on top of a standing person.
+  for (const room of plate.rooms) {
+    assert.ok(plate.looks.filter((l) => l.room === room.id).length >= 2, `${room.id} has look-at flavour items`);
+  }
+  for (const look of plate.looks) {
+    const p = toPlate(plate, look.x, look.z);
+    assert.equal(personAt(plate, p.x, p.y), null, `look "${look.id}" sits on someone`);
+  }
 });
 
 test("the building's small motions sit where the painting has them, and rain stays out of the rooms", () => {

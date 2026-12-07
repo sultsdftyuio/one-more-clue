@@ -45,32 +45,31 @@ export function stairsFrom(plate: Pick<WorldPlate, "links">, at: Spot, dir: 1 | 
   return null;
 }
 
-/** Something that can be used where it stands: a spot, a side job or a person. */
-export type Reachable = { kind: "spot" | "job" | "person"; id: string; x: number; room: string | null; label: string };
+/** Something that can be used where it stands: a spot, a side job, a person, or a flavour prop (`look`). */
+export type Reachable = { kind: "spot" | "job" | "person" | "look"; id: string; x: number; room: string | null; label: string };
 
-/** Things count as this much nearer than people, so standing by a person and a machine, E uses the machine. */
+/** Things count as this much nearer than people; flavour props count as further, so real clues and people always win. */
 export const OBJECT_BIAS_CM = 30;
+export const LOOK_REACH_CM = 68;
+export const LOOK_PENALTY_CM = 35;
 
-/** Everything within reach on your floor, best first (objects and side jobs win a close call with a person). */
+function reachPriority(t: Reachable, dist: number) {
+  if (t.kind === "look") return dist + LOOK_PENALTY_CM;
+  if (t.kind === "person") return dist;
+  return dist - OBJECT_BIAS_CM;
+}
+
+/** Everything within reach on your floor, best first (objects and side jobs win over people, which win over flavour props). */
 export function inReach(plate: Pick<WorldPlate, "rooms">, at: Spot, things: Reachable[]): Reachable[] {
   const floor = new Set(floorOf(plate, at).map((r) => r.id));
   return things
-    .filter((t) => t.room && floor.has(t.room) && Math.abs(t.x - at.x) <= REACH_CM)
-    .map((t) => ({ t, d: Math.abs(t.x - at.x) - (t.kind === "person" ? 0 : OBJECT_BIAS_CM) }))
+    .filter((t) => t.room && floor.has(t.room) && Math.abs(t.x - at.x) <= (t.kind === "look" ? LOOK_REACH_CM : REACH_CM))
+    .map((t) => ({ t, d: reachPriority(t, Math.abs(t.x - at.x)) }))
     .sort((a, b) => a.d - b.d)
     .map(({ t }) => t);
 }
 
-/** The nearest thing within reach on your floor, or null. Objects and side jobs win a close call with a person. */
+/** The nearest thing within reach on your floor, or null. */
 export function nearest(plate: Pick<WorldPlate, "rooms">, at: Spot, things: Reachable[]): Reachable | null {
-  const floor = new Set(floorOf(plate, at).map((r) => r.id));
-  let best: { thing: Reachable; d: number } | null = null;
-  for (const thing of things) {
-    if (!thing.room || !floor.has(thing.room)) continue;
-    const reach = Math.abs(thing.x - at.x);
-    if (reach > REACH_CM) continue;
-    const d = reach - (thing.kind === "person" ? 0 : OBJECT_BIAS_CM);
-    if (!best || d < best.d) best = { thing, d };
-  }
-  return best?.thing ?? null;
+  return inReach(plate, at, things)[0] ?? null;
 }

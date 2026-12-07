@@ -18,9 +18,10 @@ export type PosMessage = {
   x: number;
   /** Room id. */
   r: string;
-  /** The world: height in cm (which floor), and the x they're walking to, if they're on the move. */
+  /** The world: height in cm (which floor), the x they're walking to, and whether they're running. */
   z?: number;
   to?: number;
+  run?: boolean;
   /**
    * Round-trip echoes, RTCP style: for each peer heard recently, the last
    * sequence number received from them and how many ms ago it arrived. The

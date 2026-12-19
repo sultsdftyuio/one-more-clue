@@ -10,6 +10,8 @@ import numpy as np
 import skia
 from PIL import Image
 
+from ..cast import CASTS
+from ..cast.base import Character, draw_character
 from ..paint import col, fill
 from ..palette import CREAM, INK
 from ..shapes import rect, sparkle_path
@@ -70,28 +72,31 @@ def sign_text(c, text, x, y, size, colour, a=255):
     c.drawString(text, x - font.measureText(text) / 2, y, font, fill(colour, a))
 
 
-def silhouette(c, name, x, y, s, rim, eyes=CREAM, rim_offset=5):
+def silhouette(c, who, x, y, s, rim, eyes=CREAM, rim_offset=5):
     """One suspect as a flat ink shape with a rim of light up its left side and glowing eyes."""
-    draw = SUSPECTS[name]
+    is_char = isinstance(who, Character)
+    draw = (lambda canvas: draw_character(canvas, who, "idle")) if is_char else (lambda canvas: SUSPECTS[who](canvas, "idle"))
+    eye_pts = tuple((ex, ey + 40) for ex, ey in who.s.eyes) if is_char else EYES[who]
     for dx, dy, colour in ((-rim_offset, -rim_offset * 0.6, rim), (0, 0, INK)):
         c.saveLayer(None, skia.Paint(ColorFilter=skia.ColorFilters.Blend(col(colour), skia.BlendMode.kSrcIn)))
         c.translate(x + dx, y + dy)
         c.scale(s, s)
-        draw(c, "idle")
+        draw(c)
         c.restore()
-    for ex, ey in EYES[name]:
+    for ex, ey in eye_pts:
         px, py = x + ex * s, y + ey * s
         c.drawCircle(px, py, 26 * s, soft(eyes, 120, 9 * s))
         c.drawCircle(px, py, 8 * s, fill(eyes))
 
 
-def lineup(c, cx, ground, height, rim, eyes=CREAM, order=("triangle", "square", "circle", "rectangle"), gap=0.62):
+def lineup(c, cx, ground, height, rim, eyes=CREAM, order=("triangle", "square", "circle", "rectangle"), cast=None, gap=0.62):
     """The four suspects side by side, feet on `ground`, centred on cx."""
+    members = CASTS[cast] if isinstance(cast, str) else (cast if cast is not None else order)
     s = height / FEET
     step = 400 * s * gap
-    for i, name in enumerate(order):
-        x = cx + (i - (len(order) - 1) / 2) * step - 200 * s
-        silhouette(c, name, x, ground - FEET * s, s, rim, eyes)
+    for i, who in enumerate(members):
+        x = cx + (i - (len(members) - 1) / 2) * step - 200 * s
+        silhouette(c, who, x, ground - FEET * s, s, rim, eyes)
 
 
 def poster_post(im: Image.Image, scale: float) -> Image.Image:

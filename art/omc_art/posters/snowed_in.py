@@ -158,9 +158,9 @@ def draw(c):
     lodge(c)
     ground(c)
     footprints(c)
-    lineup(c, 180, 880, 140, LILAC, gap=0.6)
+    lineup(c, 180, 880, 140, LILAC, cast="c004", gap=0.6)
     snowman(c)
-    snow(c, 405, 160, 0, 0, W, H)
+    snow(c, 408, 160, 0, 0, W, H)
     # Blizzard streaks.
     rng = random.Random(406)
     for _ in range(40):

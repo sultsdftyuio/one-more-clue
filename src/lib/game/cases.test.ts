@@ -440,7 +440,7 @@ test("a search that finds nothing can point the Tech at a teammate, but a real r
 
 test("every opening film a case names is in public/", () => {
   for (const c of [case001, case002, case003, case004]) {
-    for (const file of [c.cinematic?.video, c.cinematic?.poster]) {
+    for (const file of [c.cinematic?.video, c.cinematic?.poster, c.cinematic?.wide?.video, c.cinematic?.wide?.poster]) {
       if (file) assert.ok(existsSync(new URL(`../../../public${file}`, import.meta.url)), `${c.id}: ${file} is missing`);
     }
   }

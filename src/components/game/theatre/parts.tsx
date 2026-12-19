@@ -18,6 +18,7 @@ import { Icon, type IconName } from "../ui/Icon";
  */
 export function Trailer({ view }: { view: PlayerView }) {
   const film = view.case.cinematic;
+  const trailer = film?.wide ?? film;
   const ref = useRef<HTMLVideoElement>(null);
   const poster = posterArt[view.case.id];
 
@@ -29,7 +30,7 @@ export function Trailer({ view }: { view: PlayerView }) {
     el.defaultMuted = true;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     el.play().catch(() => undefined);
-  }, [film?.video]);
+  }, [trailer?.video]);
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-[#07090d]">
@@ -40,11 +41,11 @@ export function Trailer({ view }: { view: PlayerView }) {
           <p className="font-display text-2xl text-cream">{view.case.title}</p>
         </div>
       )}
-      {film ? (
+      {trailer ? (
         <video
           ref={ref}
-          src={film.video}
-          poster={poster?.src}
+          src={trailer.video}
+          poster={trailer.poster ?? poster?.src}
           muted
           loop
           playsInline

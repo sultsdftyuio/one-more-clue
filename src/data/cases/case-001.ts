@@ -35,8 +35,12 @@ export const case001: CaseFile = {
   title: "The Last Message",
   tagline: "A prototype vanishes. The last message says who took it. The message is lying.",
   theme: "noir",
-  // Rendered by one-more-clue-videos/omc_cinema/case001_film.py. Hidden clue: the laptop's clock reads 9:12 while the message is rewritten.
-  cinematic: { video: "/cinematics/case-001.mp4", poster: "/cinematics/case-001.jpg" },
+  // Rendered by art/world/cinema/case001_film.py. Hidden clue: the laptop's clock reads 9:12 while the message is rewritten.
+  cinematic: {
+    video: "/cinematics/case-001.mp4",
+    poster: "/cinematics/case-001.jpg",
+    wide: { video: "/cinematics/case-001-wide.mp4", poster: "/cinematics/case-001-wide.jpg" },
+  },
   deadline: {
     what: "The investors arrive at 9:00 AM",
     start: "12:00 AM",

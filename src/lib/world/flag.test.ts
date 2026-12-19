@@ -36,7 +36,9 @@ test("a world room keeps its flag through joining, starting and playing", () => 
 });
 
 test("only cases with a painted building can open a world room", () => {
-  assert.equal(hasWorld("case-001"), true);
-  assert.equal(worldOf("case-001")?.caseId, "case-001");
-  for (const caseId of ["case-002", "case-003", "case-004", "practice-tip-jar", ""]) assert.equal(hasWorld(caseId), false, caseId);
+  for (const caseId of ["case-001", "case-002", "case-003", "case-004"]) {
+    assert.equal(hasWorld(caseId), true, caseId);
+    assert.equal(worldOf(caseId)?.caseId, caseId, caseId);
+  }
+  for (const caseId of ["practice-tip-jar", ""]) assert.equal(hasWorld(caseId), false, caseId);
 });

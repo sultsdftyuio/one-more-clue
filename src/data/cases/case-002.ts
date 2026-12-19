@@ -1,4 +1,5 @@
 import type { CaseFile } from "@/lib/game/types";
+import { case002World } from "./case-002.world.ts";
 
 /**
  * Case 002: Dead Air.
@@ -873,4 +874,5 @@ export const case002: CaseFile = {
       { kind: "line", who: "rectangle", text: "Next time, Vince, just play a record." },
     ],
   },
+  world: case002World,
 };

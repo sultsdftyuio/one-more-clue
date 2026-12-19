@@ -15,6 +15,21 @@ import case001Plate1 from "@/assets/world/case-001/plate-1.webp";
 import case001PlateMap from "@/assets/world/case-001/plate-map.webp";
 import case001Cast0 from "@/assets/world/case-001/cast-0.webp";
 import case001Cast1 from "@/assets/world/case-001/cast-1.webp";
+import case002Plate0 from "@/assets/world/case-002/plate-0.webp";
+import case002Plate1 from "@/assets/world/case-002/plate-1.webp";
+import case002PlateMap from "@/assets/world/case-002/plate-map.webp";
+import case002Cast0 from "@/assets/world/case-002/cast-0.webp";
+import case002Cast1 from "@/assets/world/case-002/cast-1.webp";
+import case003Plate0 from "@/assets/world/case-003/plate-0.webp";
+import case003Plate1 from "@/assets/world/case-003/plate-1.webp";
+import case003PlateMap from "@/assets/world/case-003/plate-map.webp";
+import case003Cast0 from "@/assets/world/case-003/cast-0.webp";
+import case003Cast1 from "@/assets/world/case-003/cast-1.webp";
+import case004Plate0 from "@/assets/world/case-004/plate-0.webp";
+import case004Plate1 from "@/assets/world/case-004/plate-1.webp";
+import case004PlateMap from "@/assets/world/case-004/plate-map.webp";
+import case004Cast0 from "@/assets/world/case-004/cast-0.webp";
+import case004Cast1 from "@/assets/world/case-004/cast-1.webp";
 import type { WorldArt } from "./scene";
 
 const ART: Record<string, WorldArt> = {
@@ -35,6 +50,24 @@ const ART: Record<string, WorldArt> = {
       "corridor-bench": case001CorridorBench.src,
       "water-cooler": case001WaterCooler.src,
     },
+  },
+  "case-002": {
+    plates: [case002Plate0.src, case002Plate1.src],
+    plateMap: case002PlateMap.src,
+    sheets: [case002Cast0.src, case002Cast1.src],
+    occluders: {},
+  },
+  "case-003": {
+    plates: [case003Plate0.src, case003Plate1.src],
+    plateMap: case003PlateMap.src,
+    sheets: [case003Cast0.src, case003Cast1.src],
+    occluders: {},
+  },
+  "case-004": {
+    plates: [case004Plate0.src, case004Plate1.src],
+    plateMap: case004PlateMap.src,
+    sheets: [case004Cast0.src, case004Cast1.src],
+    occluders: {},
   },
 };
 

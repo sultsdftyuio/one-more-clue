@@ -25,23 +25,35 @@ export const TILE = { w: 300, h: 420 };
 export const SHEET_GAP = 24;
 export const PER_SHEET = 24;
 
-const SUSPECTS = ["priya", "squires", "ozzy", "rena"];
+export const CASE_SUSPECTS: Record<string, string[]> = {
+  "case-001": ["priya", "squires", "ozzy", "rena"],
+  "case-002": ["vince", "tess", "gus", "darla"],
+  "case-003": ["amelie", "bertrand", "olu", "ruth"],
+  "case-004": ["otto", "lily", "reginald", "greta"],
+};
 const DETECTIVES = ["sam", "mei", "ali", "jo"];
 const STEPS: Step[] = ["walk-a", "walk-b", "walk-c"];
 
-/** Every frame in sheet order: the suspects' moods then walks, then the detectives' standing pose and walks. */
-export const FRAMES: [string, Pose][] = [
-  ...SUSPECTS.flatMap((id) => [...MOODS, ...STEPS].map((pose): [string, Pose] => [id, pose])),
-  ...DETECTIVES.flatMap((id) => (["idle", ...STEPS] as Pose[]).map((pose): [string, Pose] => [id, pose])),
-];
+/** Every frame in sheet order for a case: the suspects' moods then walks, then the detectives' standing pose and walks. */
+export function framesFor(caseId = "case-001"): [string, Pose][] {
+  const suspects = CASE_SUSPECTS[caseId] ?? CASE_SUSPECTS["case-001"];
+  return [
+    ...suspects.flatMap((id) => [...MOODS, ...STEPS].map((pose): [string, Pose] => [id, pose])),
+    ...DETECTIVES.flatMap((id) => (["idle", ...STEPS] as Pose[]).map((pose): [string, Pose] => [id, pose])),
+  ];
+}
 
-/** How many sheets the frames fill. */
+/** Case 001's frame list, kept exported for tests and helpers. */
+export const FRAMES: [string, Pose][] = framesFor("case-001");
+
+/** How many sheets the frames fill (always 2: 48 frames at 24 per sheet). */
 export const SHEETS = Math.ceil(FRAMES.length / PER_SHEET);
 
 /** Which sheet and which frame on it show this character in this pose. A mood they're not drawn in falls back to idle. */
-export function frameOf(id: string, pose: Pose): { sheet: number; frame: number } | null {
-  let n = FRAMES.findIndex(([who, p]) => who === id && p === pose);
-  if (n < 0 && pose !== "idle") n = FRAMES.findIndex(([who, p]) => who === id && p === "idle");
+export function frameOf(id: string, pose: Pose, caseId = "case-001"): { sheet: number; frame: number } | null {
+  const frames = framesFor(caseId);
+  let n = frames.findIndex(([who, p]) => who === id && p === pose);
+  if (n < 0 && pose !== "idle") n = frames.findIndex(([who, p]) => who === id && p === "idle");
   return n < 0 ? null : { sheet: Math.floor(n / PER_SHEET), frame: n % PER_SHEET };
 }
 

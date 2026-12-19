@@ -330,7 +330,7 @@ class BuildingScene extends Phaser.Scene {
       const mood = state.moods[p.id] ?? p.def.mood ?? "idle";
       const pose = poseAt(mood, p.walkingSince === null ? null : time - p.walkingSince, p.running);
       if (pose !== p.pose) {
-        const frame = frameOf(p.id, pose);
+        const frame = frameOf(p.id, pose, plate.caseId);
         if (frame) p.image.setTexture(`cast-${frame.sheet}`, frame.frame);
         p.pose = pose;
       }
@@ -469,7 +469,7 @@ class BuildingScene extends Phaser.Scene {
       sprite.glow.setVisible(Boolean(entry));
       if (!entry) return;
       const { g, person } = entry;
-      const frame = frameOf(person!.id, "idle");
+      const frame = frameOf(person!.id, "idle", plate.caseId);
       if (frame) sprite.image.setTexture(`cast-${frame.sheet}`, frame.frame);
       const s = spriteOf(plate, person!, { x: g.x, z: g.z });
       sprite.image.setPosition(s.feet.x, s.feet.y).setScale(s.scale).setTint(g.says ? 0xc9b5ff : 0x8fe3ff);

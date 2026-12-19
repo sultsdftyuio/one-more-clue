@@ -6,6 +6,7 @@ import random
 
 import skia
 
+from ..cast import CASTS
 from ..paint import fill, pen, solid
 from ..palette import (BRICK, BRICK_DK, CORAL, CREAM, DUSK, INK, LILAC, MOON, MUSTARD, NIGHT, STEEL,
                        TEAL, TEAL_DK, TEAL_DKR)
@@ -153,7 +154,7 @@ def draw(c):
     lodge(c)
     street(c)
     lamps(c)
-    lineup(c, 900, TH - 14, 150, TEAL, gap=0.62)
+    lineup(c, 900, TH - 14, 150, TEAL, cast=(CASTS["c003"][0], CASTS["c002"][0], CASTS["c003"][2], CASTS["c004"][3]), gap=0.62)
     # Snow only falls over the lodge, thickening to the right.
     rng = random.Random(502)
     for _ in range(140):

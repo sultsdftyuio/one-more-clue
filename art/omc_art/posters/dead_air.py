@@ -35,7 +35,7 @@ def control_window(c):
     c.save()
     c.clipPath(rrect(l, t, r, b, 12), doAntiAlias=True)
     glow(c, 190, 470, 220, CORAL, 70)
-    lineup(c, 190, 590, 200, CORAL, gap=0.6)
+    lineup(c, 190, 590, 184, CORAL, cast="c002", gap=0.52)
     # The blind, lowered most of the way.
     for y in range(t, t + 92, 13):
         c.drawPath(rrect(l - 4, y, r + 4, y + 10, 3), fill(STEEL, 215))

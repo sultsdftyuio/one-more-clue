@@ -1,22 +1,48 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "../ui/Icon";
+
+type Cut = { video: string; poster?: string };
+
+/** Wider than it is tall: a laptop, a TV, a tablet or phone on its side. */
+const SIDEWAYS = "(min-aspect-ratio: 1/1)";
+
+function watchScreen(changed: () => void) {
+  const query = window.matchMedia(SIDEWAYS);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+}
 
 /**
  * A case's opening film, full screen. It starts on its own when the browser
  * allows sound; otherwise (iPhones, mostly) one big tap starts it. Skip is
  * always there, and the film ending moves on by itself. Around one table only
  * the host's phone has sound: the rest are `muted`, or the narrator echoes.
+ *
+ * Films can be shot twice: tall for a phone, and `wide` for any screen that is
+ * wider than it is tall. Both cuts run to the same clock, so turning a phone
+ * mid-film swaps the picture and carries on from the same moment.
  */
-export function Cinematic({ video, poster, muted = false, onDone }: { video: string; poster?: string; muted?: boolean; onDone: () => void }) {
+export function Cinematic({ video, poster, wide, muted = false, onDone }: Cut & { wide?: Cut; muted?: boolean; onDone: () => void }) {
   const film = useRef<HTMLVideoElement>(null);
+  const reached = useRef(0);
   const [needsTap, setNeedsTap] = useState(false);
+  const sideways = useSyncExternalStore(
+    watchScreen,
+    () => window.matchMedia(SIDEWAYS).matches,
+    () => false,
+  );
+  const cut = wide && sideways ? wide : { video, poster };
 
   useEffect(() => {
-    if (film.current) film.current.muted = muted;
-    film.current?.play().catch(() => setNeedsTap(true));
-  }, [muted]);
+    const player = film.current;
+    if (!player) return;
+    player.muted = muted;
+    // After a swap of cuts, pick up where the other one had got to.
+    if (reached.current > 0.2) player.currentTime = reached.current;
+    player.play().catch(() => setNeedsTap(true));
+  }, [muted, cut.video]);
 
   const start = () => {
     setNeedsTap(false);
@@ -25,12 +51,24 @@ export function Cinematic({ video, poster, muted = false, onDone }: { video: str
 
   return (
     <div className="fixed inset-0 z-[70] overflow-hidden bg-black" role="dialog" aria-modal aria-label="The case opens">
-      {/* The film is vertical: on wide screens a blurred, dimmed copy fills the sides. */}
-      {poster && (
+      {/* Where the film doesn't reach the edges, a blurred, dimmed copy fills in. */}
+      {cut.poster && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={poster} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl" />
+        <img src={cut.poster} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl" />
       )}
-      <video ref={film} src={video} poster={poster} playsInline preload="auto" onEnded={onDone} className="absolute inset-0 h-full w-full object-contain" />
+      <video
+        ref={film}
+        src={cut.video}
+        poster={cut.poster}
+        playsInline
+        preload="auto"
+        onTimeUpdate={(event) => {
+          // A swap of cuts rewinds the player to zero for a moment; that isn't progress.
+          if (event.currentTarget.currentTime > 0) reached.current = event.currentTarget.currentTime;
+        }}
+        onEnded={onDone}
+        className="absolute inset-0 h-full w-full object-contain"
+      />
       {muted && (
         <p className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs font-bold whitespace-nowrap text-cream/80">
           Sound is on the host&apos;s phone

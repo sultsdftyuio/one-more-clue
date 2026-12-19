@@ -323,8 +323,11 @@ export type CaseFile = {
   nightMap?: NightMap;
   /** The painted building for the world game. Without one the case only plays on the classic screens. */
   world?: CaseWorld;
-  /** The opening film, played to everyone when the case starts. Without one, the story beats play instead. */
-  cinematic?: { video: string; poster?: string };
+  /**
+   * The opening film, played to everyone when the case starts. Without one, the story beats play instead.
+   * `video` is the tall cut, for phones. `wide` is the same film shot 16:9, for screens wider than they are tall.
+   */
+  cinematic?: { video: string; poster?: string; wide?: { video: string; poster?: string } };
   evidence: CaseEvidence[];
   solution: {
     culprit: string;

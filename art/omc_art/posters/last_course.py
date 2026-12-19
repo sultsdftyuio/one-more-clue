@@ -162,7 +162,7 @@ def draw(c):
     backdrop(c, ["#08151B", NIGHT, WALL])
     wall(c)
     pendant(c)
-    lineup(c, 300, TABLE_TOP + 48, 220, TEAL, gap=0.66)
+    lineup(c, 300, TABLE_TOP + 48, 220, TEAL, cast="c003", gap=0.66)
     tablecloth(c)
     candle(c, 34, 700)
     candle(c, 540, 676)

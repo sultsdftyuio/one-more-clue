@@ -45,7 +45,7 @@ function Opening({ view, onDone }: { view: PlayerView; onDone: () => void }) {
   if (film) {
     return (
       <>
-        {stage !== "leader" && <Cinematic video={film.video} poster={film.poster} muted={!carriesSound(view)} onDone={onDone} />}
+        {stage !== "leader" && <Cinematic video={film.video} poster={film.poster} wide={film.wide} muted={!carriesSound(view)} onDone={onDone} />}
         {stage !== "film" && <CurtainUp onSkip={() => setStage("film")} />}
       </>
     );

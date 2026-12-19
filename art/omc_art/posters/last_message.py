@@ -128,5 +128,5 @@ def draw(c):
     lab(c)
     street(c)
     lamp(c, 70)
-    lineup(c, 210, GROUND + 92, 150, MUSTARD, gap=0.6)
+    lineup(c, 210, GROUND + 92, 150, MUSTARD, cast="c001", gap=0.6)
     phone(c)

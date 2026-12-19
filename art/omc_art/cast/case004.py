@@ -62,10 +62,10 @@ def lily_back(c, ch, mood):
     # Long blond hair falling either side of her.
     for side in (-1, 1):
         h = skia.Path()
-        h.moveTo(200 + side * 30, 130)
-        h.cubicTo(200 + side * 90, 150, 200 + side * 136, 270, 200 + side * 134, 360)
+        h.moveTo(200, 112)
+        h.cubicTo(200 + side * 90, 142, 200 + side * 136, 270, 200 + side * 134, 360)
         h.lineTo(200 + side * 92, 352)
-        h.cubicTo(200 + side * 80, 280, 200 + side * 52, 200, 200 + side * 20, 170)
+        h.cubicTo(200 + side * 80, 280, 200 + side * 52, 200, 200, 170)
         h.close()
         solid(c, h, HAIR_BLOND, HAIR_BLOND_DK, shadow=(side * 8, 0), outline=8)
 

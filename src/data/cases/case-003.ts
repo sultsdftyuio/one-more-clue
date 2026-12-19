@@ -1,4 +1,5 @@
 import type { CaseFile } from "@/lib/game/types";
+import { case003World } from "./case-003.world.ts";
 
 /**
  * Case 003: The Last Course.
@@ -850,4 +851,5 @@ export const case003: CaseFile = {
       { kind: "line", who: "circle", text: "So my little smudge saved Bertrand's life. You're welcome." },
     ],
   },
+  world: case003World,
 };

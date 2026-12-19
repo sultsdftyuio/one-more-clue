@@ -8,6 +8,9 @@
  * No React, no Phaser and no `@/` imports, so `node --test` can load it.
  */
 import { case001Building } from "../../data/cases/case-001.building.ts";
+import { case002Building } from "../../data/cases/case-002.building.ts";
+import { case003Building } from "../../data/cases/case-003.building.ts";
+import { case004Building } from "../../data/cases/case-004.building.ts";
 import type { CaseWorld, WorldLook } from "../game/types.ts";
 import type { Mood } from "./sprites.ts";
 
@@ -186,7 +189,121 @@ const case001: WorldPlate = {
   },
 };
 
-const WORLDS: Record<string, WorldPlate> = { [case001.caseId]: case001 };
+const case002: WorldPlate = {
+  caseId: "case-002",
+  label:
+    "KNHT 99.1 FM radio station at 12:15 AM, cut open: upstairs Studio A, the control room and Studio B; downstairs the green room and corridor with its stairs; then the back yard and car park outside.",
+  ...fromWorld(case002Building, {
+    studioA: 0xf0e8e0,
+    control: 0xd4e2f8,
+    studioB: 0xffe4cc,
+    green: 0xfff0dc,
+    corridor: 0xfff2e0,
+    back: 0xbac8e8,
+    carpark: 0xc2cde8,
+  }),
+  people: [
+    { id: "vince", ...standing(case002Building, "square"), delay: 0.4 },
+    { id: "jo", x: 970, z: 306, detective: true, delay: 1.2 },
+    { id: "tess", ...standing(case002Building, "triangle"), delay: 0.8 },
+    { id: "darla", ...standing(case002Building, "rectangle"), delay: 1.5 },
+    { id: "sam", x: 980, z: 6, detective: true, delay: 0.3 },
+    { id: "mei", x: 1100, z: 6, detective: true, delay: 0.9 },
+    { id: "gus", ...standing(case002Building, "circle"), delay: 1.1 },
+    { id: "ali", x: 1520, z: 6, detective: true, delay: 0.6 },
+  ],
+  occluders: [],
+  ambience: {
+    rain: [],
+    windows: [],
+    leds: [
+      { x: 420, z: 768, colour: 0xff3e45, every: 1.6 },
+      { x: 691, z: 438, colour: 0x3dd68c, every: 2.5 },
+      { x: 1028, z: 457, colour: 0xf5b841, every: 1.4 },
+      { x: 1228, z: 457, colour: 0xff525a, every: 2.1 },
+      { x: 1761, z: 140, colour: 0xff525a, every: 2.7 },
+      { x: 2546, z: 249, colour: 0xff3e45, every: 3.1 },
+    ],
+    flicker: null,
+    steam: [{ x: 558, z: 140 }],
+    clocks: [{ x: 470, z: 526, r: 18 }],
+    clouds: { z0: 690, z1: 775 },
+  },
+};
+
+const case003: WorldPlate = {
+  caseId: "case-003",
+  label:
+    "Maison Lune bistro at 9:45 PM, cut open: upstairs the pastry kitchen, the pass and the storeroom with its stairs; downstairs the dining room at Table 1 and Table 9 with the cellar bar.",
+  ...fromWorld(case003Building, {
+    pastry: 0xfff5e8,
+    pass: 0xfff2e0,
+    store: 0xdccbb8,
+    table1: 0xffe4c4,
+    table9: 0xffdab4,
+  }),
+  people: [
+    { id: "ruth", ...standing(case003Building, "rectangle"), delay: 0.5 },
+    { id: "amelie", ...standing(case003Building, "triangle"), delay: 0.9 },
+    { id: "jo", x: 1380, z: 306, detective: true, delay: 1.3 },
+    { id: "olu", ...standing(case003Building, "circle"), delay: 0.7 },
+    { id: "sam", x: 960, z: 6, detective: true, delay: 0.2 },
+    { id: "mei", x: 1380, z: 6, detective: true, delay: 1.1 },
+    { id: "bertrand", ...standing(case003Building, "square"), delay: 1.5 },
+    { id: "ali", x: 1940, z: 6, detective: true, delay: 0.4 },
+  ],
+  occluders: [],
+  ambience: {
+    rain: [],
+    windows: [],
+    leds: [{ x: 1506, z: 514, colour: 0xff4a52, every: 2.0 }],
+    flicker: null,
+    steam: [],
+    clocks: [{ x: 1018, z: 526, r: 16 }],
+    clouds: { z0: 690, z1: 775 },
+  },
+};
+
+const case004: WorldPlate = {
+  caseId: "case-004",
+  label:
+    "Pinecrest Lodge at 12:20 AM, cut open: upstairs the lounge with its stone fireplace and the boot room; downstairs the boiler room and breaker room; then the calm snowy back garden with its snowman outside.",
+  ...fromWorld(case004Building, {
+    lounge: 0xffe4c4,
+    boot: 0xefe0cc,
+    boiler: 0xd0c8be,
+    breaker: 0xc2d0e6,
+    garden: 0xc6d6f0,
+  }),
+  people: [
+    { id: "otto", ...standing(case004Building, "circle"), delay: 0.6 },
+    { id: "sam", x: 560, z: 306, detective: true, delay: 0.3 },
+    { id: "lily", ...standing(case004Building, "triangle"), delay: 1.0 },
+    { id: "mei", x: 1120, z: 306, detective: true, delay: 1.4 },
+    { id: "reginald", ...standing(case004Building, "square"), delay: 0.8 },
+    { id: "jo", x: 1180, z: 6, detective: true, delay: 0.5 },
+    { id: "ali", x: 1600, z: 6, detective: true, delay: 1.2 },
+    { id: "greta", ...standing(case004Building, "rectangle"), delay: 1.6 },
+  ],
+  occluders: [],
+  ambience: {
+    // Snow stopped falling at 11:30 PM: keep the garden completely still!
+    rain: [],
+    windows: [],
+    leds: [{ x: 1409, z: 446, colour: 0x3dd68c, every: 2.4 }],
+    flicker: null,
+    steam: [],
+    clocks: [],
+    clouds: { z0: 690, z1: 775 },
+  },
+};
+
+const WORLDS: Record<string, WorldPlate> = {
+  [case001.caseId]: case001,
+  [case002.caseId]: case002,
+  [case003.caseId]: case003,
+  [case004.caseId]: case004,
+};
 
 /** The case's painted building, or null while it has none. */
 export const worldOf = (caseId: string): WorldPlate | null => WORLDS[caseId] ?? null;

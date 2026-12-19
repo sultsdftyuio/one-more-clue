@@ -1,4 +1,5 @@
 import type { CaseFile } from "@/lib/game/types";
+import { case004World } from "./case-004.world.ts";
 
 /**
  * Case 004: Snowed In.
@@ -789,4 +790,5 @@ export const case004: CaseFile = {
       { kind: "line", who: "square", text: "Lot one: a slightly damp diamond necklace. Shall we start the bidding?" },
     ],
   },
+  world: case004World,
 };

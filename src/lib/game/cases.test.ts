@@ -695,7 +695,8 @@ test("the world's spots show chapter by chapter, marked only with roles that hav
   assert.deepEqual(laptop.roles.sort(), ["archivist", "tech"]);
   assert.equal(laptop.name, "Priya's laptop");
   assert.ok(spotsFor(case001, 3).every((s) => (s.kind as string) !== "sidejob"), "side jobs wait for W6");
-  assert.deepEqual(spotsFor(case002, 1), [], "a case without a world has no spots");
+  assert.deepEqual(spotsFor({ ...case002, world: undefined }, 1), [], "a case without a world has no spots");
+  assert.ok(spotsFor(case002, 1).length > 0 && spotsFor(case003, 1).length > 0 && spotsFor(case004, 1).length > 0, "Cases 002-004 all have world spots");
 });
 
 test("a phone only gets spots during the investigation", () => {

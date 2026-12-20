@@ -30,7 +30,11 @@ export const case004: CaseFile = {
   tagline: "A blizzard, a blackout at midnight, and a diamond that never left the building.",
   theme: "frost",
   // Rendered by one-more-clue-videos/omc_cinema/case004_film.py. Hidden clue: a faint tap beside every other footstep in the dark.
-  cinematic: { video: "/cinematics/case-004.mp4", poster: "/cinematics/case-004.jpg" },
+  cinematic: {
+    video: "/cinematics/case-004.mp4",
+    poster: "/cinematics/case-004.jpg",
+    wide: { video: "/cinematics/case-004-wide.mp4", poster: "/cinematics/case-004-wide.jpg" },
+  },
   deadline: {
     what: "The plough clears the road at 9:00 AM",
     start: "12:30 AM",

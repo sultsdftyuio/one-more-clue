@@ -29,7 +29,11 @@ export const case003: CaseFile = {
   tagline: "The most feared critic in the country collapses after dessert. Four people touched that dinner.",
   theme: "bistro",
   // Rendered by one-more-clue-videos/omc_cinema/case003_film.py. Hidden clue: half a second of two plates on the pass, one with gold leaf.
-  cinematic: { video: "/cinematics/case-003.mp4", poster: "/cinematics/case-003.jpg" },
+  cinematic: {
+    video: "/cinematics/case-003.mp4",
+    poster: "/cinematics/case-003.jpg",
+    wide: { video: "/cinematics/case-003-wide.mp4", poster: "/cinematics/case-003-wide.jpg" },
+  },
   deadline: {
     what: "The kitchen is scrubbed clean at midnight",
     start: "10:15 PM",

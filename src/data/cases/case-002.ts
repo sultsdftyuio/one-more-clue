@@ -28,7 +28,11 @@ export const case002: CaseFile = {
   tagline: "Nine minutes of dead air, a man in a balaclava, and a £5,000 jackpot gone.",
   theme: "radio",
   // Rendered by one-more-clue-videos/omc_cinema/case002_film.py. Hidden clue: a quiet chuckle just before the sound dies.
-  cinematic: { video: "/cinematics/case-002.mp4", poster: "/cinematics/case-002.jpg" },
+  cinematic: {
+    video: "/cinematics/case-002.mp4",
+    poster: "/cinematics/case-002.jpg",
+    wide: { video: "/cinematics/case-002-wide.mp4", poster: "/cinematics/case-002-wide.jpg" },
+  },
   deadline: {
     what: "The breakfast show goes on air at 6:00 AM",
     start: "12:30 AM",

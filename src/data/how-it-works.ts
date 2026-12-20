@@ -35,7 +35,7 @@ export const steps: Step[] = [
   {
     prop: "magnifier",
     title: "Work your role",
-    text: "Every phone becomes a different tool: a camera, an interrogation room, an evidence wall, a hacked computer. Your find opens a teammate's next move.",
+    text: "Walk two floors of painted rooms together while your phone becomes a different tool: a camera, an interrogation room, an evidence wall, a hacked computer. Your find opens a teammate's next move.",
     clue: "roles",
     screen: { src: "/screens/night-camera.webp", alt: "The Photographer's camera, zoomed in on a workbench in Case 001's lab, with a Shoot button" },
   },

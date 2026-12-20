@@ -3,6 +3,7 @@ import { Magnetic } from "@/components/fx/Magnetic";
 import { Reveal } from "@/components/fx/Reveal";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { ButtonLink } from "@/components/ui/Button";
+import case001PlateMap from "@/assets/world/case-001/plate-map.webp";
 import { case001 } from "@/data/case-001";
 import { posterArt, propArt } from "@/lib/art";
 import { castArt } from "@/lib/cast-art";
@@ -95,6 +96,24 @@ export function CaseTeaser() {
           </div>
         </Reveal>
       </div>
+
+      {/* Inside the building: full-width cutaway preview of Case 001. */}
+      <Reveal delay={0.18} className="mx-auto mt-14 max-w-5xl">
+        <p className="text-center text-xs font-extrabold tracking-[0.2em] text-mustard uppercase">
+          Inside the building
+        </p>
+        <div className="mt-3 overflow-hidden rounded-2xl border-[0.1875rem] border-ink bg-night shadow-card">
+          <Image
+            src={case001PlateMap}
+            alt="Cutaway view of the Halden Innovation Building: two floors, seven rooms, and the rain-soaked North Gate"
+            sizes="(min-width: 1024px) 1024px, 100vw"
+            className="h-auto w-full object-cover"
+          />
+        </div>
+        <p className="mt-3 text-center text-sm font-bold text-cream/70">
+          Walk two floors and seven rooms together — live in your browser
+        </p>
+      </Reveal>
     </section>
   );
 }

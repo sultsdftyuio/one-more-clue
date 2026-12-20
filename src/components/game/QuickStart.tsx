@@ -3,13 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ButtonLink } from "@/components/ui/Button";
+import { WorldLoading } from "@/components/world/WorldLoading";
 import { trackEvent } from "@/lib/analytics";
+import { hasWorld } from "@/lib/world/plates";
 import { myName } from "./names";
 import { Panel } from "./parts";
 
 /**
- * One tap to a room: opens a room for this case with this device's detective
- * name and goes straight to its lobby. Locked cases send you to buy them.
+ * One tap to a room: opens a world room by default for cases with a painted building
+ * (pass `?classic=1` to open the classic screens instead). Locked cases send you to buy them.
  */
 export function QuickStart({ caseId }: { caseId: string }) {
   const router = useRouter();
@@ -20,15 +22,17 @@ export function QuickStart({ caseId }: { caseId: string }) {
     if (started.current) return;
     started.current = true;
     (async () => {
+      const forceClassic = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("classic") === "1";
+      const useWorld = hasWorld(caseId) && !forceClassic;
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ caseId, name: myName(), mode: "together" }),
+        body: JSON.stringify({ caseId, name: myName(), mode: "together", world: useWorld }),
       }).catch(() => null);
       const body = await res?.json().catch(() => ({}));
       if (res?.ok) {
-        trackEvent("room_created", { case: caseId, mode: "together" });
-        router.replace(`/r/${body.code}`);
+        trackEvent("room_created", { case: caseId, mode: "together", world: useWorld });
+        router.replace(useWorld ? `/r/${body.code}/world` : `/r/${body.code}`);
         return;
       }
       setError(body?.error ?? "Couldn't open the case. Try again.");
@@ -46,11 +50,5 @@ export function QuickStart({ caseId }: { caseId: string }) {
       </Panel>
     );
   }
-  return (
-    <div className="grid min-h-[60svh] place-items-center">
-      <p className="flex items-center gap-3 font-display text-2xl text-cream">
-        <span className="size-3 animate-pulse rounded-full bg-mustard" /> Opening the case file…
-      </p>
-    </div>
-  );
+  return <WorldLoading caseId={caseId} subtitle="Opening the case file…" />;
 }

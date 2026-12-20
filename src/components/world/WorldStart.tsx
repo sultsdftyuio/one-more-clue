@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { myName } from "@/components/game/names";
 import { Panel } from "@/components/game/parts";
 import { ButtonLink } from "@/components/ui/Button";
+import { WorldLoading } from "./WorldLoading";
 
 /** Opens a world room for this case under this device's detective name, then goes into the building. */
 export function WorldStart({ caseId }: { caseId: string }) {
@@ -38,11 +39,5 @@ export function WorldStart({ caseId }: { caseId: string }) {
       </Panel>
     );
   }
-  return (
-    <div className="grid min-h-[60svh] place-items-center">
-      <p className="flex items-center gap-3 font-display text-2xl text-cream">
-        <span className="size-3 animate-pulse rounded-full bg-mustard" /> Unlocking the building…
-      </p>
-    </div>
-  );
+  return <WorldLoading caseId={caseId} subtitle="Unlocking the building…" />;
 }

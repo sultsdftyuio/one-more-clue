@@ -38,7 +38,7 @@ test("status updates merge, so the scene can report frame rate without losing th
   const store = createWorldStore();
   store.getState().setStatus({ stage: "ready", renderer: "WebGL", dpr: 2 });
   store.getState().setStatus({ fps: 60, slowest: 18 });
-  assert.deepEqual(store.getState().status, { stage: "ready", renderer: "WebGL", fps: 60, slowest: 18, dpr: 2, error: null });
+  assert.deepEqual(store.getState().status, { stage: "ready", progress: 0, renderer: "WebGL", fps: 60, slowest: 18, dpr: 2, error: null });
 });
 
 test("the scene says who the camera follows, and only a change notifies", () => {

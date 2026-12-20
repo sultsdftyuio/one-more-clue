@@ -317,6 +317,7 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
           {(!view || view.phase === "investigation") && (
             <WorldHud
               code={code}
+              caseId={caseId}
               view={view}
               cast={cast}
               stickers={stickers}

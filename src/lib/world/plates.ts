@@ -212,7 +212,11 @@ const case002: WorldPlate = {
     { id: "gus", ...standing(case002Building, "circle"), delay: 1.1 },
     { id: "ali", x: 1520, z: 6, detective: true, delay: 0.6 },
   ],
-  occluders: [],
+  occluders: [
+    { id: "studioA-desk", outline: [[334, 318], [572, 318], [572, 408], [334, 408]] },
+    { id: "control-desk", outline: [[846, 318], [1090, 318], [1090, 405], [846, 405]] },
+    { id: "green-sofa", outline: [[82, 18], [302, 18], [302, 128], [82, 128]] },
+  ],
   ambience: {
     rain: [],
     windows: [],
@@ -243,8 +247,8 @@ const case003: WorldPlate = {
     table9: 0xffdab4,
   }),
   people: [
-    { id: "ruth", ...standing(case003Building, "rectangle"), delay: 0.5 },
-    { id: "amelie", ...standing(case003Building, "triangle"), delay: 0.9 },
+    { id: "ruth", ...standing(case003Building, "rectangle"), behind: true, delay: 0.5 },
+    { id: "amelie", ...standing(case003Building, "triangle"), behind: true, delay: 0.9 },
     { id: "jo", x: 1380, z: 306, detective: true, delay: 1.3 },
     { id: "olu", ...standing(case003Building, "circle"), delay: 0.7 },
     { id: "sam", x: 960, z: 6, detective: true, delay: 0.2 },
@@ -252,7 +256,11 @@ const case003: WorldPlate = {
     { id: "bertrand", ...standing(case003Building, "square"), delay: 1.5 },
     { id: "ali", x: 1940, z: 6, detective: true, delay: 0.4 },
   ],
-  occluders: [],
+  occluders: [
+    { id: "pastry-island", outline: [[252, 318], [638, 318], [638, 412], [252, 412]] },
+    { id: "pass-counter", outline: [[1054, 318], [1502, 318], [1502, 414], [1054, 414]] },
+    { id: "table9-bar", outline: [[1984, 18], [2426, 18], [2426, 126], [1984, 126]] },
+  ],
   ambience: {
     rain: [],
     windows: [],
@@ -280,12 +288,16 @@ const case004: WorldPlate = {
     { id: "sam", x: 560, z: 306, detective: true, delay: 0.3 },
     { id: "lily", ...standing(case004Building, "triangle"), delay: 1.0 },
     { id: "mei", x: 1120, z: 306, detective: true, delay: 1.4 },
-    { id: "reginald", ...standing(case004Building, "square"), delay: 0.8 },
+    { id: "reginald", ...standing(case004Building, "square"), behind: true, delay: 0.8 },
     { id: "jo", x: 1180, z: 6, detective: true, delay: 0.5 },
     { id: "ali", x: 1600, z: 6, detective: true, delay: 1.2 },
     { id: "greta", ...standing(case004Building, "rectangle"), delay: 1.6 },
   ],
-  occluders: [],
+  occluders: [
+    { id: "lounge-table", outline: [[396, 318], [504, 318], [504, 382], [396, 382]] },
+    { id: "boot-bench", outline: [[1604, 318], [1789, 318], [1789, 372], [1604, 372]] },
+    { id: "boiler-desk", outline: [[636, 18], [750, 18], [750, 108], [636, 108]] },
+  ],
   ambience: {
     // Snow stopped falling at 11:30 PM: keep the garden completely still!
     rain: [],

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { worldOf } from "./plates.ts";
 import { CASE_SUSPECTS, FRAMES, frameOf, framesFor, MOODS, PER_SHEET, poseAt, RUN_CM_PER_S, RUN_STEP_MS, SHEET_GAP, SHEETS, STEP_MS, TILE, WALK_CM_PER_S, WALK_CYCLE } from "./sprites.ts";
-import { personAt, roomAt, toPlate } from "./geometry.ts";
+import { personAt, roomAt, spriteOf, toPlate } from "./geometry.ts";
 import { case002World } from "../../data/cases/case-002.world.ts";
 import { case003World } from "../../data/cases/case-003.world.ts";
 import { case004World } from "../../data/cases/case-004.world.ts";
@@ -57,8 +57,15 @@ test("Cases 002, 003 and 004 have matching sprite sheets, clear spots and looks,
     for (let i = 0; i < SHEETS; i++) assert.ok(existsSync(`src/assets/world/${caseId}/cast-${i}.webp`), `${caseId} cast-${i}.webp`);
     for (let i = 0; i < p.tiles.length; i++) assert.ok(existsSync(`src/assets/world/${caseId}/plate-${i}.webp`), `${caseId} plate-${i}.webp`);
     assert.ok(existsSync(`src/assets/world/${caseId}/plate-map.webp`), `${caseId} plate-map.webp`);
+    for (const o of p.occluders) {
+      assert.ok(existsSync(`src/assets/world/${caseId}/front/${o.id}.webp`), `${caseId} front/${o.id}.webp`);
+    }
     for (const person of p.people) {
       assert.ok(roomAt(p, person.x, person.z), `${caseId} ${person.id} stands in a room`);
+      if (person.suspect) {
+        const { feet, box } = spriteOf(p, person);
+        assert.equal(personAt(p, feet.x, feet.y - box.h * 0.78), person.id, `${caseId} ${person.id} head stays tappable`);
+      }
       for (const pose of ["idle", ...WALK_CYCLE] as const) assert.ok(frameOf(person.id, pose, caseId), `${caseId} ${person.id} ${pose}`);
       if (person.suspect) for (const mood of MOODS) assert.ok(frameOf(person.id, mood, caseId), `${caseId} ${person.id} ${mood}`);
     }

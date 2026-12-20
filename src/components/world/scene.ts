@@ -152,6 +152,7 @@ class BuildingScene extends Phaser.Scene {
       this.load.spritesheet(`cast-${i}`, art.sheets[i], { frameWidth: TILE.w, frameHeight: TILE.h, margin: SHEET_GAP, spacing: SHEET_GAP });
     }
     for (const o of plate.occluders) this.load.image(`occluder-${o.id}`, art.occluders[o.id]);
+    this.load.on(Phaser.Loader.Events.PROGRESS, (progress: number) => store.getState().setStatus({ progress }));
     this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, () =>
       store.getState().setStatus({ stage: "failed", error: "The building's pictures didn't load. Check your connection and reload." }),
     );
@@ -217,7 +218,7 @@ class BuildingScene extends Phaser.Scene {
 
     this.measure();
     this.cam = wholeBuilding(this.view, plate);
-    store.getState().setStatus({ stage: "ready", renderer: webgl ? "WebGL" : "Canvas", dpr: this.dpr() });
+    store.getState().setStatus({ stage: "ready", progress: 1, renderer: webgl ? "WebGL" : "Canvas", dpr: this.dpr() });
   }
 
   /** The canvas changed size or density: keep looking at the same place, at the same zoom if it still fits. */

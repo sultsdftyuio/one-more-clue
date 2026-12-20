@@ -6,6 +6,7 @@ import { goalOf } from "@/components/game/context";
 import { Icon, type IconName } from "@/components/game/ui/Icon";
 import type { PlayerView } from "@/lib/game/engine";
 import { cx } from "@/lib/cx";
+import { WorldLoading } from "./WorldLoading";
 import { isZoomedOut } from "@/lib/world/camera";
 import type { CastMember } from "@/lib/world/cast";
 import { getAudioSettings, play, setAudioSettings, subscribeAudio, unlock } from "@/components/game/audio/sound";
@@ -218,6 +219,7 @@ function InviteButton({ code }: { code: string }) {
  */
 export function WorldHud({
   code,
+  caseId,
   view,
   cast,
   stickers,
@@ -228,6 +230,7 @@ export function WorldHud({
   quiet = false,
 }: {
   code: string;
+  caseId?: string;
   view: PlayerView | null;
   cast: Record<string, CastMember>;
   /** The detective sticker each player wears, by player id. */
@@ -242,6 +245,7 @@ export function WorldHud({
   quiet?: boolean;
 }) {
   const stage = useWorld((s) => s.status.stage);
+  const progress = useWorld((s) => s.status.progress);
   const failure = useWorld((s) => s.status.error);
   const zoomedOut = useWorld((s) => s.status.stage === "ready" && isZoomedOut(s.camera, s.range));
   const selected = useWorld((s) => s.selected);
@@ -305,18 +309,19 @@ export function WorldHud({
       </header>
 
       {stage === "loading" && (
-        <p className="pointer-events-none absolute inset-0 grid place-items-center font-display text-2xl text-cream">
-          <span className="flex items-center gap-3">
-            <span className="size-3 animate-pulse rounded-full bg-mustard" /> Opening the building…
-          </span>
-        </p>
+        <WorldLoading
+          caseId={caseId}
+          code={view?.case.code}
+          title={view?.case.title}
+          progress={progress}
+        />
       )}
       {stage === "failed" && (
         <div className="absolute inset-0 grid place-items-center p-6">
           <div className="max-w-sm rounded-3xl border-[3px] border-ink bg-dusk p-6 text-center shadow-card">
             <h2 className="font-display text-2xl text-cream">The building didn&apos;t open</h2>
             <p className="mt-2 font-semibold text-cream/80">{failure}</p>
-            <Link href={`/r/${code}`} className={cx(chip, "mt-5 inline-block")}>
+            <Link href={`/r/${code}?classic=1`} className={cx(chip, "mt-5 inline-block")}>
               Classic screens
             </Link>
           </div>

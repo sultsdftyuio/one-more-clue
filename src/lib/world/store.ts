@@ -26,6 +26,8 @@ export type CameraTarget =
 
 export type WorldStatus = {
   stage: "loading" | "ready" | "failed";
+  /** Loading progress from 0 to 1 while Phaser fetches the building and cast. */
+  progress: number;
   renderer: "WebGL" | "Canvas" | null;
   /** Frames drawn in the last second, and the slowest of them in ms. */
   fps: number;
@@ -141,7 +143,7 @@ export type WorldActions = {
 
 export type WorldStore = ReturnType<typeof createWorldStore>;
 
-const INITIAL_STATUS: WorldStatus = { stage: "loading", renderer: null, fps: 0, slowest: 0, dpr: 1, error: null };
+const INITIAL_STATUS: WorldStatus = { stage: "loading", progress: 0, renderer: null, fps: 0, slowest: 0, dpr: 1, error: null };
 
 export function createWorldStore(initial: Partial<WorldState> = {}) {
   return createStore<WorldState & WorldActions>()((set, get) => ({

@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { GameRoom } from "@/components/game/GameRoom";
-import { normalizeCode, roomInvite } from "@/lib/rooms";
+import { normalizeCode, roomInvite, worldRoomCase } from "@/lib/rooms";
 import { SITE_NAME } from "@/lib/site";
 
-type Props = { params: Promise<{ code: string }> };
+type Props = {
+  params: Promise<{ code: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /** Cases with their own invite card in public/invite (drawn by art/omc_art/social.py, copied by `npm run art:sync`). */
 const INVITE_CARDS = new Set(["case-001", "case-002", "case-003", "case-004"]);
@@ -36,7 +40,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function RoomPage({ params }: Props) {
+export default async function RoomPage({ params, searchParams }: Props) {
   const code = normalizeCode((await params).code);
+  const query = await searchParams;
+  const classic = (Array.isArray(query.classic) ? query.classic[0] : query.classic) === "1";
+  if (!classic && (await worldRoomCase(code))) redirect(`/r/${code}/world`);
   return <GameRoom code={code} />;
 }

@@ -7,6 +7,7 @@
  * Only ever loaded with the scene (client only, like scene.ts).
  */
 import * as Phaser from "phaser";
+import { play } from "@/components/game/audio/sound";
 import { toPlate } from "@/lib/world/geometry";
 import type { WorldPlate } from "@/lib/world/plates";
 
@@ -17,6 +18,8 @@ const RAIN_LEAN = 0.18;
 const RAIN_LENGTH = 16;
 
 type Drop = { x: number; z: number; area: number };
+type Splash = { x: number; z: number; age: number; life: number };
+type Mote = { x: number; z: number; room: number; phase: number; speed: number; r: number };
 type Run = { window: number; x: number; z: number; speed: number; length: number };
 type Puff = { x: number; z: number; age: number; life: number; drift: number };
 type Cloud = { x: number; z: number; w: number; speed: number };
@@ -38,11 +41,16 @@ export class Ambience {
   private readonly glow: Phaser.GameObjects.Graphics;
   private readonly sky: Phaser.GameObjects.Graphics;
   private drops: Drop[] = [];
+  private splashes: Splash[] = [];
+  private motes: Mote[] = [];
   private runs: Run[] = [];
   private puffs: Puff[] = [];
   private clouds: Cloud[] = [];
   private flickerUntil = 0;
   private nextFlicker = 4000;
+  private lightningUntil = 0;
+  private nextLightning = 12000;
+  private nextFoghorn = 18000;
   private drawnStill = false;
 
   constructor(scene: Phaser.Scene, plate: WorldPlate, reducedMotion: boolean) {
@@ -57,6 +65,21 @@ export class Ambience {
     for (const [i, area] of a.rain.entries()) {
       const n = Math.round(((area.x1 - area.x0) * (area.z1 - area.z0) * RAIN_DENSITY) / 10000);
       for (let k = 0; k < n; k++) this.drops.push({ area: i, x: area.x0 + this.rnd() * (area.x1 - area.x0), z: area.z0 + this.rnd() * (area.z1 - area.z0) });
+    }
+    for (const [i, room] of plate.rooms.entries()) {
+      if (room.id === "outside") continue;
+      // Soft glowing dust motes drifting lazily through each indoor room's lamp light.
+      const count = Math.max(3, Math.min(8, Math.round((room.x1 - room.x0) / 85)));
+      for (let k = 0; k < count; k++) {
+        this.motes.push({
+          room: i,
+          x: room.x0 + 24 + this.rnd() * Math.max(10, room.x1 - room.x0 - 48),
+          z: room.z0 + 36 + this.rnd() * Math.max(20, room.z1 - room.z0 - 72),
+          phase: this.rnd() * Math.PI * 2,
+          speed: 0.5 + this.rnd() * 0.9,
+          r: 0.7 + this.rnd() * 0.9,
+        });
+      }
     }
     for (const [i, w] of a.windows.entries()) for (let k = 0; k < 5; k++) this.runs.push(this.newRun(i, w.z0 + this.rnd() * (w.z1 - w.z0)));
     if (a.clouds) {
@@ -89,19 +112,81 @@ export class Ambience {
     this.back.clear();
     this.glow.clear();
 
-    // Rain outside: thin slanted streaks that wrap round their area.
-    this.back.lineStyle(1.2 * px * 0.5, 0xbfd3ff, 0.32);
+    // Rain outside: thin slanted streaks that wrap round their area and pop tiny ground splashes.
+    this.back.lineStyle(1.3 * px * 0.5, 0xc7dcff, 0.36);
     for (const d of this.drops) {
       const area = a.rain[d.area];
       if (!this.still) {
         d.z -= RAIN_SPEED * s;
         d.x -= RAIN_SPEED * RAIN_LEAN * s;
-        if (d.z < area.z0) d.z += area.z1 - area.z0;
+        if (d.z < area.z0) {
+          if (this.splashes.length < 28 && this.rnd() < 0.25) {
+            this.splashes.push({ x: d.x, z: area.z0 + 2, age: 0, life: 0.26 + this.rnd() * 0.14 });
+          }
+          d.z += area.z1 - area.z0;
+        }
         if (d.x < area.x0) d.x += area.x1 - area.x0;
       }
       const top = toPlate(plate, d.x, d.z);
       const end = toPlate(plate, d.x + RAIN_LENGTH * RAIN_LEAN, d.z + RAIN_LENGTH);
       this.back.lineBetween(top.x, top.y, end.x, end.y);
+    }
+
+    // Crisp raindrop ground splashes & wet ripples.
+    if (!this.still) {
+      this.splashes = this.splashes.filter((sp) => sp.age < sp.life);
+      for (const sp of this.splashes) {
+        sp.age += s;
+        const k = sp.age / sp.life;
+        const p = toPlate(plate, sp.x, sp.z);
+        const spread = (2 + k * 7) * px;
+        const fade = (1 - k) * 0.52;
+        this.back.lineStyle(1 * px * 0.5, 0xdbeaff, fade);
+        this.back.strokeEllipse(p.x, p.y, spread * 1.9, spread * 0.45);
+        this.back.fillStyle(0xeaf3ff, fade);
+        this.back.fillCircle(p.x - spread * 0.65, p.y - Math.sin(k * Math.PI) * 3.5 * px, 0.8 * px);
+        this.back.fillCircle(p.x + spread * 0.65, p.y - Math.sin(k * Math.PI) * 3.5 * px, 0.8 * px);
+      }
+    }
+
+    // Distant storm lightning + synced rolling thunder & haunting coastal harbor foghorn!
+    if (!this.still && a.rain.length > 0) {
+      const audible = typeof document === "undefined" || !document.hidden;
+      if (time > this.nextLightning) {
+        this.lightningUntil = time + 340;
+        this.nextLightning = time + 16000 + this.rnd() * 14000;
+        if (audible) play("thunder");
+      }
+      if (time > this.nextFoghorn) {
+        this.nextFoghorn = time + 32000 + this.rnd() * 24000;
+        if (audible) play("foghorn");
+      }
+      if (time < this.lightningUntil) {
+        const rem = (this.lightningUntil - time) / 340;
+        const flash = (rem > 0.68 || (rem < 0.42 && rem > 0.14)) ? 0.22 * rem : 0.03;
+        for (const area of a.rain) {
+          const tl = toPlate(plate, area.x0, area.z1);
+          this.glow.fillStyle(0xcfe4ff, flash).fillRect(tl.x, tl.y, (area.x1 - area.x0) * px, (area.z1 - area.z0) * px);
+        }
+        for (const w of a.windows) {
+          const tl = toPlate(plate, w.x0, w.z1);
+          this.glow.fillStyle(0xd9ebff, flash * 1.15).fillRect(tl.x, tl.y, (w.x1 - w.x0) * px, (w.z1 - w.z0) * px);
+        }
+      }
+    }
+
+    // Floating indoor dust motes drifting softly through warm room lighting.
+    for (const m of this.motes) {
+      const room = plate.rooms[m.room];
+      if (!this.still) {
+        m.z += s * 3.2 * m.speed;
+        m.x += Math.sin(time / 1400 + m.phase) * s * 4.5;
+        if (m.z > room.z1 - 24) m.z = room.z0 + 28;
+      }
+      const p = toPlate(plate, m.x, m.z);
+      const twinkle = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(time / 900 + m.phase));
+      this.glow.fillStyle(0xffe8b5, 0.16 * twinkle).fillCircle(p.x, p.y, m.r * px * 2.1);
+      this.glow.fillStyle(0xfff6dc, 0.34 * twinkle).fillCircle(p.x, p.y, m.r * px * 0.85);
     }
 
     // Drops running down the window glass, slowly, then starting again at the top.
@@ -135,8 +220,9 @@ export class Ambience {
       const dipping = time < this.flickerUntil && Math.sin(time / 23) * Math.sin(time / 61) > 0.1;
       const c = toPlate(plate, f.x, f.z);
       if (!dipping) {
-        this.glow.fillStyle(0xfff3da, 0.16).fillEllipse(c.x, c.y + 8 * px, f.w * px * 1.3, 34 * px);
-        this.glow.fillStyle(0xfffbf0, 0.22).fillEllipse(c.x, c.y, f.w * px, 10 * px);
+        this.glow.fillStyle(0xffe6a8, 0.07).fillEllipse(c.x, c.y + 18 * px, f.w * px * 1.9, 64 * px);
+        this.glow.fillStyle(0xfff3da, 0.14).fillEllipse(c.x, c.y + 8 * px, f.w * px * 1.3, 34 * px);
+        this.glow.fillStyle(0xfffbf0, 0.24).fillEllipse(c.x, c.y, f.w * px, 10 * px);
       } else {
         const room = plate.rooms.find((r) => r.id === f.room);
         if (room) {

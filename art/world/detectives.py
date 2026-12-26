@@ -131,34 +131,79 @@ def detective(kind, colour, prop, step=None):
     for i, pts in enumerate(legs):
         polyline(c, pts, P(INK, stroke=15))
         c.drawOval(shoe(i, pts[-1]), P(INK))
-    # body, shaded, with a trench coat over the lower half
-    c.drawPath(body, P(colour, corner=corner))
+    # body, richly shaded with 3-tone gradient, warm top-left glow, deeper edge shadow, and tailored trench coat
+    body_grad = skia.Paint(
+        AntiAlias=True,
+        Shader=skia.GradientShader.MakeLinear(
+            [(140, 260), (500, 660)],
+            [
+                skia.Color(*[int(shade(colour, 1.14)[i : i + 2], 16) for i in (1, 3, 5)], 255),
+                skia.Color(*[int(colour[i : i + 2], 16) for i in (1, 3, 5)], 255),
+                skia.Color(*[int(shade(colour, 0.78)[i : i + 2], 16) for i in (1, 3, 5)], 255),
+            ],
+            [0.0, 0.55, 1.0],
+        ),
+    )
+    if corner:
+        body_grad.setPathEffect(skia.CornerPathEffect.Make(corner))
+    c.drawPath(body, body_grad)
     c.save()
     c.clipPath(body, skia.ClipOp.kIntersect, True)
-    c.drawRect(skia.Rect.MakeLTRB(452, 200, 560, 700), P(shade(colour, 0.8)))
-    c.drawRect(skia.Rect.MakeLTRB(60, 566, 580, 700), P("#C9A877"))
+    # Soft directional right-edge cel shadow + cool bottom under-shadow
+    c.drawRect(skia.Rect.MakeLTRB(446, 200, 560, 700), P(shade(colour, 0.72), 0.75))
+    c.drawOval(skia.Rect.MakeLTRB(120, 240, 440, 440), P("#FFFFFF", 0.14))
+    # Tailored trench coat over the lower half with richer fabric shading
+    coat_grad = skia.Paint(
+        AntiAlias=True,
+        Shader=skia.GradientShader.MakeLinear(
+            [(120, 560), (520, 680)],
+            [skia.Color(218, 186, 134, 255), skia.Color(196, 160, 108, 255), skia.Color(158, 124, 78, 255)],
+            [0.0, 0.6, 1.0],
+        ),
+    )
+    c.drawRect(skia.Rect.MakeLTRB(60, 564, 580, 700), coat_grad)
+    # Subtle coat shadow band under belt
+    c.drawRect(skia.Rect.MakeLTRB(60, 654, 580, 672), P("#7C5F3B", 0.45))
     lap = skia.Path()
-    lap.moveTo(250, 566)
-    lap.lineTo(320, 652)
-    lap.lineTo(390, 566)
+    lap.moveTo(246, 564)
+    lap.lineTo(320, 654)
+    lap.lineTo(394, 564)
     lap.close()
-    c.drawPath(lap, P("#E9D7B2"))
+    c.drawPath(lap, P("#F5E7C8"))
     c.drawPath(lap, P(INK, stroke=6))
-    c.drawLine(60, 566, 580, 566, P(INK, stroke=7))
-    for y in (604, 638):
-        c.drawCircle(300 if y < 620 else 340, y, 6, P("#5A4632"))
-    c.drawRect(skia.Rect.MakeLTRB(60, 642, 580, 660), P("#9C7E52"))
+    # Coat collar fold wings
+    for side in (-1, 1):
+        wing = skia.Path()
+        wing.moveTo(320 + side * 74, 564)
+        wing.lineTo(320 + side * 108, 598)
+        wing.lineTo(320 + side * 38, 616)
+        wing.close()
+        c.drawPath(wing, P("#B89460"))
+        c.drawPath(wing, P(INK, stroke=5))
+    c.drawLine(60, 564, 580, 564, P(INK, stroke=7))
+    for y in (604, 636):
+        c.drawCircle(298 if y < 620 else 342, y, 7, P("#4A3624"))
+        c.drawCircle((298 if y < 620 else 342) - 2, y - 2, 2.2, P("#E9D7B2", 0.7))
+    # Belt + brass buckle
+    c.drawRect(skia.Rect.MakeLTRB(60, 640, 580, 658), P("#8F7045"))
+    c.drawRect(skia.Rect.MakeLTRB(60, 640, 580, 658), P(INK, stroke=4))
+    c.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeLTRB(302, 636, 338, 662), 6, 6), P("#F2C45A"))
+    c.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeLTRB(302, 636, 338, 662), 6, 6), P(INK, stroke=5))
     c.restore()
     c.drawPath(body, P(INK, stroke=12, corner=corner))
+    # Crisp glossy top-left highlight + warm rosy cheeks
     hl = skia.Path()
-    hl.addArc(skia.Rect.MakeLTRB(176, 330, 300, 470), 200, 60)
-    c.drawPath(hl, P("#FFFFFF", 0.4, stroke=13))
-    # face
+    hl.addArc(skia.Rect.MakeLTRB(172, 326, 304, 474), 202, 56)
+    c.drawPath(hl, P("#FFFFFF", 0.48, stroke=13))
+    for cx in (224, 416):
+        c.drawOval(skia.Rect.MakeLTRB(cx - 24, 488, cx + 24, 514), P("#F06A6A", 0.28))
+    # face: expressive dual-glint eyes
     for x in (268, 372):
-        c.drawCircle(x, 448, 37, P("#FFFFFF"))
-        c.drawCircle(x, 448, 37, P("#3F425A", stroke=6))
-        c.drawCircle(x + 4, 452, 14, P(INK))
-        c.drawCircle(x + 9, 446, 4.6, P("#FFFFFF"))
+        c.drawCircle(x, 448, 38, P("#FFFFFF"))
+        c.drawCircle(x, 448, 38, P(INK, stroke=7))
+        c.drawCircle(x + 4, 452, 15, P(INK))
+        c.drawCircle(x + 10, 444, 5.5, P("#FFFFFF"))
+        c.drawCircle(x - 2, 458, 2.6, P("#FFFFFF", 0.85))
     c.drawLine(236, 398, 298, 404, P(INK, stroke=12))
     c.drawLine(342, 404, 404, 398, P(INK, stroke=12))
     smile = skia.Path()

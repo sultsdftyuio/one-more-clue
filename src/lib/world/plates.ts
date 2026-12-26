@@ -11,6 +11,7 @@ import { case001Building } from "../../data/cases/case-001.building.ts";
 import { case002Building } from "../../data/cases/case-002.building.ts";
 import { case003Building } from "../../data/cases/case-003.building.ts";
 import { case004Building } from "../../data/cases/case-004.building.ts";
+import { harborBuilding } from "../../data/cases/harbor.building.ts";
 import type { CaseWorld, WorldLook } from "../game/types.ts";
 import type { Mood } from "./sprites.ts";
 
@@ -310,11 +311,77 @@ const case004: WorldPlate = {
   },
 };
 
+const harbor: WorldPlate = {
+  caseId: "harbor",
+  label:
+    "Cozy Harbor Old Town Street in pouring rain: four unique buildings along one wet cobblestone waterfront — Harbor FM 99.1 Radio, Halden Innovation Building, Harbor Bakery & Bistro, and Black Cat Antiques.",
+  ...fromWorld(harborBuilding, {
+    records: 0xf0d6dc,
+    studio: 0xecd4f2,
+    alley: 0xc8daf5,
+    halden_security: 0xc2d4f0,
+    halden_lobby: 0xffe8cc,
+    halden_lab4: 0xdcf0ff,
+    halden_corridor: 0xffe4c2,
+    pier: 0xd0dff7,
+    bakery: 0xffe8c8,
+    bistro: 0xf7dfc2,
+    lane: 0xcbd9f5,
+    antiques: 0xcff5e3,
+    attic: 0xe6d6be,
+  }),
+  people: [
+    { id: "sam", x: 750, z: 6, detective: true, behind: true, delay: 0.2 },
+    { id: "mei", x: 1365, z: 6, detective: true, behind: true, delay: 0.7 },
+    { id: "ali", x: 1850, z: 6, detective: true, behind: true, delay: 1.1 },
+    { id: "jo", x: 310, z: 6, detective: true, behind: true, delay: 1.5 },
+    { id: "marco", ...standing(harborBuilding, "circle"), behind: true, delay: 0.5 },
+    { id: "arthur", ...standing(harborBuilding, "square"), behind: true, delay: 0.9 },
+    { id: "nora", ...standing(harborBuilding, "triangle"), behind: true, delay: 1.3 },
+    { id: "clara", ...standing(harborBuilding, "rectangle"), behind: true, delay: 1.7 },
+  ],
+  occluders: [
+    { id: "alley-lamp", outline: [[670, -24], [760, -24], [760, 280], [670, 280]] },
+    { id: "pier-lamp", outline: [[1815, -24], [1905, -24], [1905, 280], [1815, 280]] },
+    { id: "studio-console", outline: [[218, 282], [470, 282], [470, 352], [218, 352]] },
+    { id: "halden-desk", outline: [[1288, 2], [1454, 2], [1454, 74], [1288, 74]] },
+    { id: "bakery-counter", outline: [[2174, 2], [2392, 2], [2392, 80], [2174, 80]] },
+    { id: "antiques-counter", outline: [[2816, 2], [3018, 2], [3018, 80], [2816, 80]] },
+  ],
+  ambience: {
+    rain: [
+      { x0: 540, x1: 965, z0: 0, z1: 760 },
+      { x0: 1580, x1: 2000, z0: 0, z1: 760 },
+      { x0: 2495, x1: 2665, z0: 0, z1: 760 },
+    ],
+    windows: [
+      { x0: 1020, x1: 1210, z0: 360, z1: 460 },
+      { x0: 2210, x1: 2305, z0: 350, z1: 455 },
+      { x0: 2805, x1: 2875, z0: 370, z1: 460 },
+    ],
+    leds: [
+      { x: 178, z: 734, colour: 0xff385c, every: 2.0 },
+      { x: 256, z: 392, colour: 0x50f598, every: 1.1 },
+      { x: 286, z: 392, colour: 0xffd452, every: 1.5 },
+      { x: 452, z: 428, colour: 0xff4c88, every: 3.2 },
+      { x: 842, z: 262, colour: 0x4ff2a8, every: 2.6 },
+    ],
+    flicker: { x: 452, z: 428, w: 80, room: "studio" },
+    steam: [
+      { x: 2415, z: 695 },
+      { x: 2095, z: 125 },
+    ],
+    clocks: [{ x: 2742, z: 162, r: 12 }],
+    clouds: { z0: 640, z1: 760 },
+  },
+};
+
 const WORLDS: Record<string, WorldPlate> = {
   [case001.caseId]: case001,
   [case002.caseId]: case002,
   [case003.caseId]: case003,
   [case004.caseId]: case004,
+  [harbor.caseId]: harbor,
 };
 
 /** The case's painted building, or null while it has none. */

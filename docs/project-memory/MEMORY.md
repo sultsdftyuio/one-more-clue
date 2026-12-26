@@ -1,0 +1,23 @@
+- [Game design decisions](game-design-decisions.md) — chapters+checkpoints, role abilities, 8-pin board, majority votes, star scoring
+- [Playtest status](playtest-status.md) — audit 2026-10-31: clock, shuffle, confrontation done; what is still open; how to invite testers; real-player playtest is the next gate
+- [Cinematics](cinematics.md) — all 4 opening films done; Python-rendered (../one-more-clue-videos/omc_cinema), vertical; check each film against the case's timeline; preview before full renders
+- [No hands in films](film-no-hands.md) — the user doesn't want drawn human hands; show the object alone
+- [Skills library](skills-library.md) — 24 GitHub skills active, the rest kept in .agents/library; why not all on
+- [Evidence objects](evidence-objects.md) — evidence as real objects, per-role looks and find moments; since 2026-11-12 one Evidence list with a timeline and highlights (PR #26); the Archivist's map of the night is still separate
+- [Role redesign](role-redesign.md) — 2026-11-06: all four tools built (camera, interrogation room, wall, computer), live in production (PR #11 merged 2026-11-06); deeper per-case layers still to come
+- [Players 5–6 later](extra-roles-later.md) — Forensics and Profiler ideas, parked by the user; cases stay capped at 4
+- [Social posting](social-posting.md) — videos live in ../one-more-clue-videos with their own chat; posted via the Arcli queue, only Instagram connected, nothing posted yet
+- [Marketing is handled](marketing-handled.md) — the user has a dedicated channel; keep sessions on improving the games
+- [Voice casting](voice-audition.md) — who has which voice engine, the voice lab, lessons for new takes; game voices: Voice 1 for all, acted with feeling (user: casting was "BAD")
+- [Landing page direction](landing-page-direction.md) — live domain is playonemoreclue.com (onemoreclue.com is someone else's); 85% scale removed 2026-11-15 (PR #31: full size, bug fixes, lobby step, FAQ); ending review not built
+- [Distinct design directions](design-directions-distinct.md) — options must differ by eye (palette, light/dark, type), not just idea; show them as mockups
+- [Keep puzzles easy](keep-puzzles-easy.md) — the user prefers easy, generous puzzles over frustrating ones; don't harden for teamwork's sake
+- [Character design](character-design.md) — 2026-11-06: 16 case suspects drawn as their own characters with 5 moods (PR #13); films/photos still use the old four
+- [Infrastructure capacity](infrastructure-capacity.md) — 2026-11-07: all free plans, won't hold 100 games/day; LiveKit now voice-only
+- [Local preview quirks](local-preview.md) — slow dev compiles, orphaned dev servers on 3000, hidden-pane screenshots are stale: shoot with headless Chrome; sibling worktrees hold ports; 4x CPU throttling unreliable here
+- [Site analytics](site-analytics.md) — read traffic with `vercel api` (the MCP gets 403); funnel events aren't stored on Hobby; ~8 visitors as of 2026-11-14
+- [Matchmaking later](matchmaking-later.md) — "Find a team" with strangers parked 2026-11-11; agreed design (45 s wait, bots only for a solo player) and the signal to start
+- [Picture-led game](picture-led.md) — same rules, clues shown not described; steps 1–3 merged for Case 001 (PRs #32–#34); map of the night + Cases 002–004 merged 2026-11-18 (PR #35); all four cases picture-led
+- [Animation overhaul plan](animation-overhaul.md) — world game in Phaser; phases 0–4 in local main; 5–7 + W8.1 + W9.1 (whole Case 001 in the world) polish 1–4 deployed ae8f959 2026-11-27; left: Archivist check, interrogation polish, bigger building, real phone, phase 9
+- [Mini-games](minigames.md) — optional side activities that help a bit; fun, short, visual, no long text
+- [Bigger Case 001 building](case001-bigger-building.md) — Option A built and deployed 2026-11-27 (main 1f25c05): 7 rooms + entrance, 2 plate tiles, evidence moves, 3 new side games

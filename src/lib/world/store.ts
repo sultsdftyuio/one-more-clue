@@ -13,6 +13,7 @@ import type { PlayerView } from "../game/engine.ts";
 import { sameCamera, type Camera, type Viewport, type ZoomRange } from "./camera.ts";
 import type { Spot } from "./geometry.ts";
 import type { Ghost } from "./rewind.ts";
+import type { EmoteAnim } from "./anim.ts";
 import type { Mood } from "./sprites.ts";
 
 /** Where React can ask the camera to go. The scene works out the numbers, since it knows the screen. */
@@ -89,12 +90,18 @@ export type WorldState = {
   flash: { room: string; by: string; at: number } | null;
   /** "Then and now" (W5.1): an old photo held over the live room it was taken in, on this phone. */
   thenNow: { evidenceId: string; room: string } | null;
+  /** Live reaction stickers floating above detectives ("👋", "❗", "🤔", etc.). */
+  emotes: WorldEmote[];
+  /** Short celebration sparkle bursts drawn in Phaser over a detective who found a clue or emoted. */
+  bursts: WorldBurst[];
   status: WorldStatus;
 };
 
 export type RemoteMove = { id: string; x: number; z: number; to: number | null; snap: boolean; run?: boolean };
 /** `note` is a ping this phone made for itself (a hand-off, W5.5), with what to say instead of "look here". */
 export type Ping = { by: string; spot: string | null; x: number; z: number; at: number; note?: string };
+export type WorldEmote = { by: string; sticker: string; icon: string; label?: string; anim?: EmoteAnim; at: number };
+export type WorldBurst = { sticker: string; color: number; at: number };
 
 export type WorldActions = {
   setView(view: PlayerView | null): void;
@@ -138,6 +145,8 @@ export type WorldActions = {
   requestClimb(dir: 1 | -1): void;
   takeClimb(): 1 | -1 | null;
   setThenNow(thenNow: WorldState["thenNow"]): void;
+  addEmote(emote: WorldEmote): void;
+  addBurst(burst: WorldBurst): void;
   setStatus(patch: Partial<WorldStatus>): void;
 };
 
@@ -173,6 +182,8 @@ export function createWorldStore(initial: Partial<WorldState> = {}) {
     climb: null,
     talking: {},
     near: null,
+    emotes: [],
+    bursts: [],
     status: INITIAL_STATUS,
     ...initial,
 
@@ -277,6 +288,12 @@ export function createWorldStore(initial: Partial<WorldState> = {}) {
       return climb?.dir ?? null;
     },
     setThenNow: (thenNow) => set({ thenNow }),
+    addEmote: (emote) =>
+      set({
+        emotes: [...get().emotes.filter((e) => emote.at - e.at < 3600 && e.sticker !== emote.sticker), emote],
+        bursts: [...get().bursts.filter((b) => emote.at - b.at < 1400), { sticker: emote.sticker, color: 0xf2b33d, at: emote.at }],
+      }),
+    addBurst: (burst) => set({ bursts: [...get().bursts.filter((b) => burst.at - b.at < 1400), burst] }),
     setStatus: (patch) => set({ status: { ...get().status, ...patch } }),
   }));
 }

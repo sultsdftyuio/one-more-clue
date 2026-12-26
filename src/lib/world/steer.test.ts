@@ -55,3 +55,36 @@ test("Ali starts at the foot of the lobby stairs, clear of reception", () => {
   assert.ok(stairsFrom(plate, ali, 1), "Ali can go straight upstairs from their starting spot");
   assert.ok(ali.x < 1176, "Ali stands clear of the reception desk");
 });
+
+test("harbor 4-building street: continuous ground floor, isolated upstairs per building, all 4 staircases work both ways", () => {
+  const harbor = worldOf("harbor")!;
+  assert.ok(harbor, "harbor plate exists");
+  // Continuous ground floor across all 4 buildings + alleys/pier (30 cm off each end wall)
+  assert.deepEqual(floorSpan(harbor, { x: 240, z: 6 }), { x0: 94, x1: 3126 });
+  assert.deepEqual(floorSpan(harbor, { x: 2245, z: 6 }), { x0: 94, x1: 3126 });
+
+  // Each building's upstairs stays safely bounded inside its own walls (no walking across open air between buildings!)
+  assert.deepEqual(floorSpan(harbor, { x: 315, z: 284 }), { x0: 94, x1: 500 }, "Radio studio upstairs");
+  assert.deepEqual(floorSpan(harbor, { x: 1170, z: 284 }), { x0: 1006, x1: 1534 }, "Halden Lab 4 + Corridor upstairs");
+  assert.deepEqual(floorSpan(harbor, { x: 2250, z: 284 }), { x0: 2040, x1: 2456 }, "Bakery Bistro Loft upstairs");
+  assert.deepEqual(floorSpan(harbor, { x: 2950, z: 284 }), { x0: 2702, x1: 3126 }, "Antiques Attic upstairs");
+
+  // All 4 interior staircases work both up and down
+  const pairs: Array<{ name: string; foot: [number, number]; top: [number, number] }> = [
+    { name: "Radio", foot: [470, 6], top: [392, 284] },
+    { name: "Halden", foot: [1504, 6], top: [1394, 284] },
+    { name: "Bakery", foot: [2424, 6], top: [2424, 284] },
+    { name: "Antiques", foot: [3088, 6], top: [2992, 284] },
+  ];
+  for (const s of pairs) {
+    const up = stairsFrom(harbor, { x: s.foot[0], z: s.foot[1] }, 1);
+    assert.ok(up, `${s.name} stairs go up from ground`);
+    assert.deepEqual(up!.at(-1), s.top, `${s.name} stairs land upstairs`);
+    assert.equal(stairsFrom(harbor, { x: s.foot[0], z: s.foot[1] }, -1), null, `${s.name} ground has no downstairs`);
+
+    const down = stairsFrom(harbor, { x: s.top[0], z: s.top[1] }, -1);
+    assert.ok(down, `${s.name} stairs go down from upstairs`);
+    assert.deepEqual(down!.at(-1), s.foot, `${s.name} stairs land downstairs`);
+    assert.equal(stairsFrom(harbor, { x: s.top[0], z: s.top[1] }, 1), null, `${s.name} upstairs has no higher floor`);
+  }
+});

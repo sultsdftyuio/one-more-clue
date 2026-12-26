@@ -10,7 +10,9 @@ export const MOODS: Mood[] = ["idle", "nervous", "smug", "shocked", "cracked"];
 
 /** A walk's three pictures: a wide stance with both feet down, the left foot up, the right foot up. */
 export type Step = "walk-a" | "walk-b" | "walk-c";
-export type Pose = Mood | Step;
+/** Optional action pose names that future character sheets can supply (falls back cleanly to idle when absent). */
+export type ActionPose = "blink" | "talk" | "wave" | "inspect" | "sus" | "point" | "gasp" | "idea" | "coffee" | "cheer";
+export type Pose = Mood | Step | ActionPose;
 
 /** The walk plays a, b, a, c, each for STEP_MS (or RUN_STEP_MS while running). */
 export const WALK_CYCLE: Step[] = ["walk-a", "walk-b", "walk-a", "walk-c"];
@@ -30,6 +32,7 @@ export const CASE_SUSPECTS: Record<string, string[]> = {
   "case-002": ["vince", "tess", "gus", "darla"],
   "case-003": ["amelie", "bertrand", "olu", "ruth"],
   "case-004": ["otto", "lily", "reginald", "greta"],
+  harbor: ["marco", "arthur", "nora", "clara"],
 };
 const DETECTIVES = ["sam", "mei", "ali", "jo"];
 const STEPS: Step[] = ["walk-a", "walk-b", "walk-c"];
@@ -46,8 +49,16 @@ export function framesFor(caseId = "case-001"): [string, Pose][] {
 /** Case 001's frame list, kept exported for tests and helpers. */
 export const FRAMES: [string, Pose][] = framesFor("case-001");
 
+/** How many sheets a case's frames fill (2 for current casts; expands automatically if future sheets add pose frames). */
+export const sheetsFor = (caseId = "case-001") => Math.ceil(framesFor(caseId).length / PER_SHEET);
+
 /** How many sheets the frames fill (always 2: 48 frames at 24 per sheet). */
 export const SHEETS = Math.ceil(FRAMES.length / PER_SHEET);
+
+/** True only when this character actually has an explicit drawn frame for `pose` (no fallback to idle). */
+export function hasPose(id: string, pose: Pose, caseId = "case-001"): boolean {
+  return framesFor(caseId).some(([who, p]) => who === id && p === pose);
+}
 
 /** Which sheet and which frame on it show this character in this pose. A mood they're not drawn in falls back to idle. */
 export function frameOf(id: string, pose: Pose, caseId = "case-001"): { sheet: number; frame: number } | null {

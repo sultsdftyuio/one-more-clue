@@ -17,11 +17,18 @@ function floorOf(plate: Pick<WorldPlate, "rooms">, at: Spot) {
   return here ? plate.rooms.filter((r) => r.z0 === here.z0) : [];
 }
 
-/** How far left and right someone can walk on their floor (doors between rooms on a floor are open). */
+/** How far left and right someone can walk on their floor (contiguous rooms connected by open doors, never open air). */
 export function floorSpan(plate: Pick<WorldPlate, "rooms">, at: Spot): { x0: number; x1: number } | null {
-  const floor = floorOf(plate, at);
+  const floor = floorOf(plate, at).sort((a, b) => a.x0 - b.x0);
   if (!floor.length) return null;
-  return { x0: Math.min(...floor.map((r) => r.x0)) + MARGIN, x1: Math.max(...floor.map((r) => r.x1)) - MARGIN };
+  const spans: { x0: number; x1: number }[] = [];
+  for (const r of floor) {
+    const last = spans[spans.length - 1];
+    if (last && r.x0 - last.x1 <= 40) last.x1 = Math.max(last.x1, r.x1);
+    else spans.push({ x0: r.x0, x1: r.x1 });
+  }
+  const hit = spans.find((s) => at.x >= s.x0 - 30 && at.x <= s.x1 + 30) ?? spans[0];
+  return { x0: hit.x0 + MARGIN, x1: hit.x1 - MARGIN };
 }
 
 /**

@@ -14,7 +14,15 @@ function Cover({ children, bg }: { children: ReactNode; bg: string }) {
   // A wide room (1000 x 700): a laptop sees all of it, a phone the middle 400 or so, where the important things stand.
   return (
     <svg viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 size-full" aria-hidden="true" style={{ background: bg }}>
+      <defs>
+        <radialGradient id="omc-scene-glow" cx="50%" cy="32%" r="68%">
+          <stop offset="0%" stopColor="#FFE7B3" stopOpacity="0.14" />
+          <stop offset="65%" stopColor="#1A2242" stopOpacity="0" />
+          <stop offset="100%" stopColor="#090C1C" stopOpacity="0.34" />
+        </radialGradient>
+      </defs>
       {children}
+      <rect x="0" y="0" width="1000" height="700" fill="url(#omc-scene-glow)" pointerEvents="none" />
     </svg>
   );
 }

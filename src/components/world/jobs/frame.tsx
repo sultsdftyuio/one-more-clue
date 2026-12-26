@@ -158,8 +158,9 @@ export function SideJobFrame({
           {HELP_LOOK[help].label}
         </span>
       </header>
-      {/* The game fills the screen; the header and the hint float over its room. */}
+      {/* The game fills the screen; subtle cinema vignette adds depth around the room art. */}
       <div className="absolute inset-0">{stage !== "intro" && children(done)}</div>
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5] bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(8,10,22,0.52))]" />
       {prompt && !result && stage !== "intro" && (
         <p className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/60 to-transparent pt-10 pb-[max(1.1rem,env(safe-area-inset-bottom))] text-center text-base font-extrabold text-cream [text-shadow:0_2px_0_#141829]">{prompt}</p>
       )}

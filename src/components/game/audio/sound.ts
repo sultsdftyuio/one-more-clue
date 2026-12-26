@@ -49,8 +49,21 @@ export type Sfx =
   | "tick"
   /** Something pushed onto every phone. */
   | "spotlight"
-  /** The world: a footstep on the building's floor, and a teammate pointing at something. */
+  /** The world: footsteps (dry/wet), doors, interactive foley, weather, emotes & cinematics. */
   | "step"
+  | "stepWet"
+  | "door"
+  | "lampClick"
+  | "pianoChord"
+  | "vinylCrackle"
+  | "fireCrackle"
+  | "thunder"
+  | "foghorn"
+  | "emoteWave"
+  | "emoteSus"
+  | "emoteGasp"
+  | "emoteHappy"
+  | "cineHit"
   | "ping";
 
 type Settings = { sound: boolean; music: boolean };
@@ -173,18 +186,21 @@ type Tone = { freq: number; type?: OscillatorType; start?: number; length: numbe
 
 function tone({ freq, type = "sine", start = 0, length, volume = 0.3, glide, bus = sfxBus }: Tone) {
   if (!ctx) return;
-  const t = ctx.currentTime + start;
+  const dur = Math.max(0.02, length);
+  const vol = Math.max(0.0002, volume);
+  const f0 = Math.max(20, freq);
+  const t = ctx.currentTime + Math.max(0, start);
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, t);
-  if (glide) osc.frequency.exponentialRampToValueAtTime(glide, t + length);
+  osc.frequency.setValueAtTime(f0, t);
+  if (glide) osc.frequency.exponentialRampToValueAtTime(Math.max(20, glide), t + dur);
   gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(volume, t + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  gain.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.01, dur * 0.4));
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(gain).connect(bus);
   osc.start(t);
-  osc.stop(t + length + 0.05);
+  osc.stop(t + dur + 0.05);
 }
 
 type Hiss = { start?: number; length: number; volume?: number; from?: number; to?: number; type?: BiquadFilterType; bus?: GainNode };
@@ -192,19 +208,21 @@ type Hiss = { start?: number; length: number; volume?: number; from?: number; to
 /** Filtered noise: brushes, clicks, whooshes. */
 function hiss({ start = 0, length, volume = 0.2, from = 1200, to = 4000, type = "bandpass", bus = sfxBus }: Hiss) {
   if (!ctx) return;
-  const t = ctx.currentTime + start;
+  const dur = Math.max(0.02, length);
+  const vol = Math.max(0.0002, volume);
+  const t = ctx.currentTime + Math.max(0, start);
   const src = ctx.createBufferSource();
   src.buffer = noise;
   const filter = ctx.createBiquadFilter();
   filter.type = type;
-  filter.frequency.setValueAtTime(from, t);
-  filter.frequency.exponentialRampToValueAtTime(to, t + length);
+  filter.frequency.setValueAtTime(Math.max(20, from), t);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
   const gain = ctx.createGain();
-  gain.gain.setValueAtTime(volume, t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(filter).connect(gain).connect(bus);
   src.start(t);
-  src.stop(t + length + 0.05);
+  src.stop(t + dur + 0.05);
 }
 
 const NOTE = (semitonesFromA4: number) => 440 * 2 ** (semitonesFromA4 / 12);
@@ -220,8 +238,76 @@ export function play(sfx: Sfx) {
       tone({ freq: 620, glide: 900, length: 0.07, volume: 0.12 });
       break;
     case "step":
-      hiss({ length: 0.07, volume: 0.06, from: 420, to: 180, type: "lowpass" });
-      tone({ freq: 95, glide: 70, length: 0.06, volume: 0.05 });
+      hiss({ length: 0.065, volume: 0.055, from: 420 + Math.random() * 90, to: 180, type: "lowpass" });
+      tone({ freq: 92 + Math.random() * 14, glide: 68, length: 0.055, volume: 0.048 });
+      break;
+    case "stepWet":
+      // Rain-puddle boot splash: crisp bright splash burst + low wet thud.
+      hiss({ length: 0.11, volume: 0.11, from: 1800 + Math.random() * 500, to: 4200, type: "bandpass" });
+      hiss({ start: 0.02, length: 0.08, volume: 0.07, from: 5000, to: 8500, type: "highpass" });
+      tone({ freq: 115 + Math.random() * 18, glide: 72, length: 0.06, volume: 0.045 });
+      break;
+    case "door":
+      // Soft wooden doorway latch click + gentle low resonance.
+      hiss({ length: 0.03, volume: 0.09, from: 2200, to: 1200 });
+      tone({ freq: 140, glide: 88, start: 0.02, length: 0.12, volume: 0.08, type: "triangle" });
+      break;
+    case "lampClick":
+      // Crisp mechanical brass pull-chain switch click!
+      tone({ freq: 2400, length: 0.018, volume: 0.14, type: "square" });
+      hiss({ start: 0.015, length: 0.035, volume: 0.12, from: 4200, to: 2600 });
+      tone({ freq: 1650, start: 0.04, length: 0.022, volume: 0.10, type: "triangle" });
+      break;
+    case "pianoChord":
+      // Moody resonant noir D-minor-9th chord echoing in the attic!
+      [-19, -12, -7, -4, 3].forEach((n, i) =>
+        tone({ freq: NOTE(n + 12), type: "triangle", start: i * 0.055, length: 1.45, volume: 0.095 - i * 0.008 }),
+      );
+      break;
+    case "vinylCrackle":
+      // Warm needle drop + dusty lounge jazz chord.
+      hiss({ length: 0.22, volume: 0.09, from: 3200, to: 6500, type: "highpass" });
+      [-16, -12, -7, -2].forEach((n, i) => tone({ freq: NOTE(n + 12), type: "sine", start: 0.08 + i * 0.03, length: 0.85, volume: 0.08 }));
+      break;
+    case "fireCrackle":
+      // Warm roaring cedar bread oven ember crackles.
+      hiss({ length: 0.28, volume: 0.12, from: 500, to: 1800, type: "bandpass" });
+      [0.03, 0.11, 0.19].forEach((st) => hiss({ start: st, length: 0.03, volume: 0.16, from: 4500, to: 7200, type: "highpass" }));
+      tone({ freq: 105, glide: 65, length: 0.22, volume: 0.09 });
+      break;
+    case "thunder":
+      // Distant coastal storm rumble following a lightning flash.
+      hiss({ length: 1.9, volume: 0.14, from: 260, to: 95, type: "lowpass" });
+      tone({ freq: 62, glide: 34, length: 1.6, volume: 0.16, type: "triangle" });
+      break;
+    case "foghorn":
+      // Haunting low distant harbor foghorn over the misty bay.
+      tone({ freq: 82.4, glide: 79.5, length: 2.2, volume: 0.11, type: "sawtooth" });
+      tone({ freq: 123.5, glide: 119.5, start: 0.06, length: 2.0, volume: 0.07, type: "triangle" });
+      hiss({ length: 2.0, volume: 0.03, from: 320, to: 220, type: "lowpass" });
+      break;
+    case "emoteWave":
+      tone({ freq: NOTE(7), type: "triangle", length: 0.11, volume: 0.14 });
+      tone({ freq: NOTE(12), type: "triangle", start: 0.08, length: 0.16, volume: 0.14 });
+      break;
+    case "emoteSus":
+      // Sly noir eyebrows-raised chromatic slide!
+      tone({ freq: NOTE(2), glide: NOTE(1), type: "triangle", length: 0.22, volume: 0.14 });
+      tone({ freq: NOTE(-5), start: 0.12, length: 0.28, volume: 0.11, type: "sine" });
+      break;
+    case "emoteGasp":
+      // Quick startled rising stinger!
+      tone({ freq: NOTE(5), glide: NOTE(16), type: "triangle", length: 0.16, volume: 0.16 });
+      hiss({ length: 0.08, volume: 0.08, from: 2800, to: 5200 });
+      break;
+    case "emoteHappy":
+      [7, 11, 14, 19].forEach((n, i) => tone({ freq: NOTE(n), type: "triangle", start: i * 0.05, length: 0.22, volume: 0.13 }));
+      break;
+    case "cineHit":
+      // Deep cinema letterbox swell + vibraphone shimmer.
+      tone({ freq: 58, glide: 44, length: 1.5, volume: 0.26, type: "triangle" });
+      [-12, -5, 0, 7].forEach((n, i) => tone({ freq: NOTE(n + 12), type: "sine", start: 0.12 + i * 0.08, length: 1.3, volume: 0.075 }));
+      hiss({ length: 0.8, volume: 0.06, from: 350, to: 1800, type: "lowpass" });
       break;
     case "ping":
       tone({ freq: NOTE(19), type: "triangle", length: 0.14, volume: 0.16 });

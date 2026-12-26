@@ -13,7 +13,9 @@
   --color-cream: #fff4e0;
   --color-cream-dk: #ebd9b8;
   --color-teal: #3fb8af;
+  --color-teal-dk: #2e918a;
   --color-lilac: #9b87f5;
+  --color-lilac-dk: #7a66d6;
   --color-moon: #ffe6a7;
 
   /* In rem, so shadows grow with the text if a visitor's browser uses bigger type. */
@@ -82,6 +84,69 @@
   @keyframes typing {
     0%, 60%, 100% { opacity: 0.35; transform: translateY(0); }
     30% { opacity: 1; transform: translateY(-4px); }
+  }
+  @keyframes marquee {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+  /* 2.5D Rigged Detective Facial & Limb Animations */
+  @keyframes rig-bob {
+    0%, 100% { transform: translateY(0px) rotate(0deg); }
+    50% { transform: translateY(-7px) rotate(1.2deg); }
+  }
+  @keyframes rig-blink {
+    0%, 44%, 49%, 94%, 100% { transform: scaleY(1); }
+    46.5%, 96.5% { transform: scaleY(0.08); }
+  }
+  @keyframes eye-dart {
+    0%, 20%, 100% { transform: translate(0px, 0px); }
+    30%, 48% { transform: translate(3px, -1px); }
+    58%, 76% { transform: translate(-3px, 1px); }
+  }
+  @keyframes brow-arch {
+    0%, 50%, 100% { transform: translateY(0px) rotate(0deg); }
+    65%, 85% { transform: translateY(-3.5px) rotate(-6deg); }
+  }
+  @keyframes mouth-talk {
+    0%, 100% { transform: scaleY(0.55) scaleX(0.95); }
+    30% { transform: scaleY(1.35) scaleX(1.08); }
+    60% { transform: scaleY(0.7) scaleX(1); }
+    80% { transform: scaleY(1.2) scaleX(1.05); }
+  }
+  @keyframes arm-wave {
+    0%, 100% { transform: rotate(0deg); }
+    50% { transform: rotate(-18deg); }
+  }
+  @keyframes arm-scribble {
+    0%, 100% { transform: rotate(0deg); }
+    25% { transform: rotate(-7deg); }
+    50% { transform: rotate(4deg); }
+    75% { transform: rotate(-5deg); }
+  }
+  @keyframes hat-bob {
+    0%, 100% { transform: translateY(0px) rotate(0deg); }
+    50% { transform: translateY(-2.5px) rotate(-2deg); }
+  }
+  @keyframes type-fast {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-3px); }
+  }
+  @keyframes camera-lift {
+    0%, 62%, 100% { transform: translateY(0px) rotate(0deg); }
+    74%, 86% { transform: translateY(-16px) rotate(-5deg) scale(1.06); }
+  }
+  @keyframes mei-flash-burst {
+    0%, 73%, 100% { opacity: 0; transform: scale(0.2); }
+    79% { opacity: 0.95; transform: scale(1.25); }
+    88% { opacity: 0; transform: scale(1.7); }
+  }
+  @keyframes magnify-sweep {
+    0%, 100% { transform: rotate(-10deg) translateY(0px); }
+    50% { transform: rotate(16deg) translateY(-6px); }
+  }
+  @keyframes shadow-breathe {
+    0%, 100% { transform: scale(1); opacity: 0.22; }
+    50% { transform: scale(0.78); opacity: 0.12; }
   }
 }
 

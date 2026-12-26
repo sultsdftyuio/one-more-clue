@@ -7,6 +7,7 @@
  * draws them at the canvas's pixel density, which is the screen's capped at `maxDpr`.
  */
 import * as Phaser from "phaser";
+import { play } from "@/components/game/audio/sound";
 import {
   clampCamera,
   closeUpOn,
@@ -29,7 +30,8 @@ import { drawOrder, FEET, lightAt, outlineBox, personAt, spriteOf, toPlate, type
 import { floorSpan, stairsFrom } from "@/lib/world/steer";
 import { Gestures, type GestureEvent } from "@/lib/world/gestures";
 import type { WorldPerson, WorldPlate } from "@/lib/world/plates";
-import { frameOf, poseAt, RUN_CM_PER_S, SHEET_GAP, SHEETS, TILE, WALK_CM_PER_S, type Pose } from "@/lib/world/sprites";
+import { animForEmote, emoteMotion, idleMotion, isBlinking, stairMotion, talkMotion, type EmoteAnim } from "@/lib/world/anim";
+import { frameOf, hasPose, poseAt, RUN_CM_PER_S, SHEET_GAP, TILE, WALK_CM_PER_S, type Pose } from "@/lib/world/sprites";
 import type { CameraTarget, WorldStore } from "@/lib/world/store";
 import { Ambience } from "./ambience";
 import { ghostsAt, type Ghost } from "@/lib/world/rewind";
@@ -97,8 +99,25 @@ type Person = {
   /** When a startled hop began (a mood turning shocked, cracked or nervous), or null. */
   hopFrom: number | null;
   lastMood: string | null;
+  /** Next time an idle suspect gently paces to another spot inside their own room (ms). */
+  paceAt: number;
+  /** Last time a footstep dust puff spawned while walking/sprinting (ms). */
+  lastPuffAt: number;
+  /** Elastic spring squash/stretch (+ stretches tall, - squashes wide). */
+  squash: number;
+  squashVel: number;
+  wasWalking: boolean;
+  prevRunning: boolean;
+  lastFacing: 1 | -1;
+  /** Direction of an active stair climb (+1 up, -1 down, 0 flat). */
+  stairDir: 1 | -1 | 0;
+  /** Active choreographed emote movement, or null when idle/walking. */
+  emoteAnim: { anim: EmoteAnim; from: number } | null;
   tint: [number, number, number];
 };
+
+type DustPuff = { x: number; y: number; vx: number; vy: number; r: number; age: number; life: number; color: number; gravity?: number };
+type Sparkle = { x: number; y: number; vx: number; vy: number; r: number; age: number; life: number; color: number };
 
 const rgb = (c: number): [number, number, number] => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
 
@@ -135,6 +154,14 @@ class BuildingScene extends Phaser.Scene {
   private glow: Phaser.GameObjects.Ellipse | null = null;
   /** A gold ring on the floor under your own detective, so you always know which one is you. */
   private mineRing: Phaser.GameObjects.Ellipse | null = null;
+  /** Footstep dust puffs and discovery/emote sparkles drawn right in the world. */
+  private fxLayer: Phaser.GameObjects.Graphics | null = null;
+  private dust: DustPuff[] = [];
+  private sparkles: Sparkle[] = [];
+  private seenBursts = new Set<string>();
+  private seenEmotes = new Set<string>();
+  /** Smooth horizontal camera look-ahead in plate px while steering your detective. */
+  private lookAhead = 0;
   private frames: number[] = [];
   private statsAt = 0;
 
@@ -148,7 +175,7 @@ class BuildingScene extends Phaser.Scene {
     const { art, plate, store } = this.options;
     art.plates.forEach((src, i) => this.load.image(`plate-${i}`, src));
     this.load.image("plate-map", art.plateMap);
-    for (let i = 0; i < SHEETS; i++) {
+    for (let i = 0; i < art.sheets.length; i++) {
       this.load.spritesheet(`cast-${i}`, art.sheets[i], { frameWidth: TILE.w, frameHeight: TILE.h, margin: SHEET_GAP, spacing: SHEET_GAP });
     }
     for (const o of plate.occluders) this.load.image(`occluder-${o.id}`, art.occluders[o.id]);
@@ -181,9 +208,11 @@ class BuildingScene extends Phaser.Scene {
         this.occluderImages.push(this.add.image(box.x, box.y, `occluder-${o.id}`).setOrigin(0).setDisplaySize(box.w, box.h));
       }
     };
+    const savedPos = store.getState().positions;
     for (const person of drawOrder(plate)) {
       if (!person.behind && !furnished) furnish();
-      const sprite = spriteOf(plate, person);
+      const startAt = savedPos[person.id] ?? { x: person.x, z: person.z };
+      const sprite = spriteOf(plate, person, startAt);
       // Each person's shadow goes just before them, so furniture covers both alike.
       // Made 100 px wide, then scaled each frame: re-shaping an ellipse rebuilds its outline, scaling doesn't.
       const shadow = {
@@ -191,7 +220,7 @@ class BuildingScene extends Phaser.Scene {
         core: this.add.ellipse(sprite.feet.x, sprite.feet.y, 100 * SHADOW_CORE, 100 * SHADOW_CORE * SHADOW_FLAT, SHADOW_COLOUR, SHADOW_ALPHA.core),
       };
       const image = this.add.image(sprite.feet.x, sprite.feet.y, "cast-0", 0).setOrigin(0.5, FEET).setScale(sprite.scale);
-      const light = rgb(lightAt(plate, person.x, person.z));
+      const light = rgb(lightAt(plate, startAt.x, startAt.z));
       this.people.push({
         id: person.id,
         def: person,
@@ -201,12 +230,21 @@ class BuildingScene extends Phaser.Scene {
         height: sprite.box.h,
         phase: person.delay * 1000,
         grow: 1,
-        at: { x: person.x, z: person.z },
+        at: startAt,
         target: null,
         route: null,
         glanceAt: 4000 + Math.random() * 6000,
         hopFrom: null,
         lastMood: null,
+        paceAt: 5000 + Math.random() * 7000,
+        lastPuffAt: 0,
+        squash: 0,
+        squashVel: 0,
+        wasWalking: false,
+        prevRunning: false,
+        lastFacing: 1,
+        stairDir: 0,
+        emoteAnim: null,
         walkingSince: null,
         running: false,
         facing: 1,
@@ -215,6 +253,7 @@ class BuildingScene extends Phaser.Scene {
       });
     }
     if (!furnished) furnish();
+    this.fxLayer = this.add.graphics().setDepth(999);
 
     this.measure();
     this.cam = wholeBuilding(this.view, plate);
@@ -286,6 +325,7 @@ class BuildingScene extends Phaser.Scene {
     this.steerMe(state, time, dt);
     for (const move of state.takeRemote()) this.remoteMove(move, time);
     this.animatePeople(time, dt, state);
+    this.updateEffects(time, dt, state);
     state.setCamera(this.cam);
     this.countFrame(time, dt);
   }
@@ -309,11 +349,59 @@ class BuildingScene extends Phaser.Scene {
     const { plate } = this.options;
     const ease = 1 - Math.exp(-dt / 90);
     const tintEase = 1 - Math.exp(-dt / TINT_MS);
+    const mePerson = state.me ? this.people.find((q) => q.id === state.me) : undefined;
+    const nowWall = Date.now();
+
+    // Start choreographed emote body animations & themed particles for any newly received emote!
+    for (const e of state.emotes) {
+      const key = `${e.sticker}:${e.at}`;
+      if (this.seenEmotes.has(key)) continue;
+      this.seenEmotes.add(key);
+      const who = this.people.find((q) => q.id === e.sticker);
+      if (!who) continue;
+      const anim = e.anim ?? animForEmote(e.icon, e.label);
+      who.emoteAnim = { anim, from: time };
+      if (!this.reduceMotion && !this.rewinding) this.spawnEmoteFx(who, anim);
+    }
+    if (this.seenEmotes.size > 40) {
+      const liveKeys = new Set(state.emotes.map((e) => `${e.sticker}:${e.at}`));
+      for (const k of this.seenEmotes) if (!liveKeys.has(k)) this.seenEmotes.delete(k);
+    }
+
     let lit: Person | null = null;
     let moved = false;
     for (const p of this.people) {
+      // Natural idle room pacing for suspects (never leaves their room, stops & turns to face you when you walk up!).
+      if (!p.def.detective && !p.def.behind && !this.rewinding && !this.reduceMotion) {
+        const nearMe = mePerson && Math.abs(mePerson.at.z - p.at.z) < 40 && Math.abs(mePerson.at.x - p.at.x) < 115;
+        const busyNpc = p.id === state.selected || (state.talking[p.id] ?? 0) > Date.now();
+        if (nearMe || busyNpc) {
+          if (p.target !== null) {
+            p.target = null;
+            p.walkingSince = null;
+          }
+          if (nearMe && mePerson && Math.abs(mePerson.at.x - p.at.x) > 8) {
+            p.facing = mePerson.at.x < p.at.x ? -1 : 1;
+          }
+        } else if (p.target === null && time > p.paceAt) {
+          const room = plate.rooms.find((r) => p.at.x >= r.x0 && p.at.x <= r.x1 && Math.abs(p.at.z - r.z0) < 40);
+          if (room && room.x1 - room.x0 > 150) {
+            const minX = Math.max(room.x0 + 50, p.def.x - 105);
+            const maxX = Math.min(room.x1 - 50, p.def.x + 105);
+            if (maxX - minX > 40) {
+              const goalX = minX + Math.random() * (maxX - minX);
+              if (Math.abs(goalX - p.at.x) > 22) {
+                p.target = goalX;
+                p.running = false;
+                p.walkingSince = time;
+              }
+            }
+          }
+          p.paceAt = time + 6500 + Math.random() * 8500;
+        }
+      }
       if (p.target !== null) {
-        const pace = p.running ? RUN_CM_PER_S : WALK_CM_PER_S;
+        const pace = p.def.detective ? (p.running ? RUN_CM_PER_S : WALK_CM_PER_S) : 58;
         const step = (pace * dt) / 1000;
         const left = p.target - p.at.x;
         p.facing = left < 0 ? -1 : 1;
@@ -329,59 +417,187 @@ class BuildingScene extends Phaser.Scene {
         moved = true;
       }
       const mood = state.moods[p.id] ?? p.def.mood ?? "idle";
-      const pose = poseAt(mood, p.walkingSince === null ? null : time - p.walkingSince, p.running);
-      if (pose !== p.pose) {
-        const frame = frameOf(p.id, pose, plate.caseId);
+      const isWalking = p.walkingSince !== null;
+      const isTalking = (state.talking[p.id] ?? 0) > nowWall;
+      const inRain = p.at.z <= 25 && plate.ambience.rain.some((r) => p.at.x >= r.x0 && p.at.x <= r.x1);
+
+      // Moving immediately yields control back from standing emotes so walking stays snappy!
+      if (isWalking && p.emoteAnim) p.emoteAnim = null;
+
+      // Evaluate active emote choreography (if any)
+      const activeEmote = p.emoteAnim ? emoteMotion(p.emoteAnim.anim, time - p.emoteAnim.from, p.facing) : null;
+      if (p.emoteAnim && !activeEmote) p.emoteAnim = null;
+
+      // Evaluate talking cadence & natural blinking hook (plugs into future drawn poses automatically!)
+      const talk = isTalking ? talkMotion(time, p.phase) : null;
+      let wantPose: Pose = poseAt(mood, isWalking ? time - p.walkingSince! : null, p.running);
+      if (!isWalking) {
+        if (activeEmote?.pose && hasPose(p.id, activeEmote.pose, plate.caseId)) {
+          wantPose = activeEmote.pose;
+        } else if (talk?.mouthOpen && hasPose(p.id, "talk", plate.caseId)) {
+          wantPose = "talk";
+        } else if (!activeEmote && mood !== "shocked" && isBlinking(time, p.phase) && hasPose(p.id, "blink", plate.caseId)) {
+          wantPose = "blink";
+        }
+      }
+      if (wantPose !== p.pose) {
+        const frame = frameOf(p.id, wantPose, plate.caseId);
         if (frame) p.image.setTexture(`cast-${frame.sheet}`, frame.frame);
-        p.pose = pose;
+        p.pose = wantPose;
       }
 
       const feet = toPlate(plate, p.at.x, p.at.z);
       const want = p.id === state.selected ? 1 + SELECTED_GROWTH : 1;
       p.grow += (want - p.grow) * ease;
-      // Breathing only while standing: the walk has its own rise and fall.
-      const breath = p.walkingSince === null ? Math.sin(((time + p.phase) / 1700) * Math.PI * 2) : 0;
-      // A little life: a bounce and lean in the walk; standing, a slow sway and now and then a glance the other way;
-      // a bob while they talk; a hop when they're startled.
+      // Elastic spring impulses on start, stop (with sprint-skid puff!), or snappy turn-around!
+      if (isWalking !== p.wasWalking) {
+        p.squashVel += isWalking ? 1.55 : p.prevRunning ? -2.4 : -1.85;
+        if (!isWalking && p.prevRunning && !this.reduceMotion && !this.rewinding && this.dust.length < 44) {
+          for (let k = 0; k < 3; k++) {
+            this.dust.push({
+              x: feet.x + p.facing * (8 + Math.random() * 12),
+              y: feet.y - 3 - Math.random() * 5,
+              vx: p.facing * (35 + Math.random() * 45),
+              vy: -(24 + Math.random() * 36),
+              r: (inRain ? 3.2 : 4.8) + Math.random() * 2,
+              age: 0,
+              life: 0.34,
+              color: inRain ? 0xa4dcff : 0xffe4a8,
+              gravity: inRain ? 320 : undefined,
+            });
+          }
+        }
+        p.wasWalking = isWalking;
+      }
+      if (isWalking) p.prevRunning = p.running;
+      else p.prevRunning = false;
+
+      if (p.facing !== p.lastFacing) {
+        p.squashVel -= 1.25;
+        p.lastFacing = p.facing;
+      }
+      const sec = Math.min(dt, 50) / 1000;
+      p.squashVel += (-260 * p.squash - 18 * p.squashVel) * sec;
+      p.squash = clamp(p.squash + p.squashVel * sec, -0.14, 0.14);
+
+      let dxPx = 0;
       let lift = 0;
       let lean = 0;
-      if (p.walkingSince !== null) {
-        const t = (time - p.walkingSince) / 1000;
-        const freq = p.running ? 3.8 : 2.4;
-        lift = Math.abs(Math.sin(t * Math.PI * freq)) * p.height * (p.running ? 0.044 : 0.03);
-        lean = Math.sin(t * Math.PI * freq) * (p.running ? 0.05 : 0.035) + (p.running ? p.facing * 0.035 : 0);
+      let motionScaleX = 1;
+      let motionScaleY = 1;
+      let visualFacing: 1 | -1 = p.facing;
+
+      if (isWalking) {
+        const elapsed = time - p.walkingSince!;
+        if (p.route && p.stairDir !== 0) {
+          const st = stairMotion(p.stairDir, elapsed, p.facing);
+          lift = st.lift * p.height;
+          lean = st.lean;
+        } else {
+          const t = elapsed / 1000;
+          const freq = p.running ? 4.2 : 2.75;
+          const arc = Math.abs(Math.sin(t * Math.PI * freq));
+          lift = arc * p.height * (p.running ? 0.052 : 0.036);
+          const strideStretch = (arc - 0.5) * (p.running ? 0.068 : 0.044);
+          motionScaleX = 1 - strideStretch * 0.65;
+          motionScaleY = 1 + strideStretch;
+          lean = Math.sin(t * Math.PI * freq) * (p.running ? 0.048 : 0.034) + p.facing * (p.running ? 0.068 : 0.036);
+        }
+        // Spawn outdoor rain-puddle boot splashes OR indoor footstep dust puffs + surface-aware footstep audio!
+        const puffGap = p.running ? 135 : 255;
+        if (p.def.detective && !this.reduceMotion && !this.rewinding && time - p.lastPuffAt > puffGap && this.dust.length < 44) {
+          p.lastPuffAt = time;
+          if (p.id === state.me && (typeof document === "undefined" || !document.hidden)) play(inRain ? "stepWet" : "step");
+          const nPuffs = inRain ? (p.running ? 4 : 3) : p.running ? 2 : 1;
+          for (let k = 0; k < nPuffs; k++) {
+            this.dust.push(
+              inRain
+                ? {
+                    x: feet.x - p.facing * (6 + Math.random() * 14),
+                    y: feet.y - 2 - Math.random() * 4,
+                    vx: -p.facing * (28 + Math.random() * 56) + (Math.random() - 0.5) * 28,
+                    vy: -(68 + Math.random() * 72),
+                    r: (p.running ? 3.4 : 2.6) + Math.random() * 1.8,
+                    age: 0,
+                    life: 0.3 + Math.random() * 0.14,
+                    color: k % 2 === 0 ? 0xa4dcff : 0xe4f5ff,
+                    gravity: 340,
+                  }
+                : {
+                    x: feet.x - p.facing * (10 + Math.random() * 14),
+                    y: feet.y - 3 - Math.random() * 6,
+                    vx: -p.facing * (18 + Math.random() * 28),
+                    vy: -(12 + Math.random() * 22),
+                    r: (p.running ? 5.5 : 3.8) + Math.random() * 3,
+                    age: 0,
+                    life: 0.34 + Math.random() * 0.16,
+                    color: p.running ? 0xffe4a8 : 0xf4ead8,
+                  },
+            );
+          }
+        }
+      } else if (activeEmote) {
+        dxPx = activeEmote.dx * p.height;
+        lift = activeEmote.lift * p.height;
+        lean = activeEmote.lean;
+        motionScaleX = activeEmote.scaleX;
+        motionScaleY = activeEmote.scaleY;
+        if (activeEmote.flip) visualFacing = (p.facing * -1) as 1 | -1;
       } else {
-        lean = Math.sin(((time + p.phase * 3) / 2600) * Math.PI * 2) * 0.018;
+        const idle = idleMotion(p.id, time, p.phase, mood, inRain);
+        dxPx = idle.dx * p.height;
+        lift = idle.lift * p.height;
+        lean = idle.lean;
+        motionScaleX = idle.scaleX;
+        motionScaleY = idle.scaleY;
         const mine = p.id === state.me;
         if (!mine && p.target === null && !p.route && time > p.glanceAt) {
           p.facing = p.facing === 1 ? -1 : 1;
           p.glanceAt = time + 3500 + Math.random() * 7000;
         }
       }
-      if ((state.talking[p.id] ?? 0) > Date.now()) lift += Math.abs(Math.sin(time / 85)) * p.height * 0.014;
+
+      if (talk && !activeEmote) {
+        lift += talk.lift * p.height;
+        lean += talk.lean;
+      }
       if (mood !== p.lastMood) {
-        if (p.lastMood !== null && (mood === "shocked" || mood === "cracked" || mood === "nervous")) p.hopFrom = time;
+        if (p.lastMood !== null && (mood === "shocked" || mood === "cracked" || mood === "nervous") && !activeEmote) {
+          p.hopFrom = time;
+          p.squashVel += 2.2;
+        }
         p.lastMood = mood;
       }
       if (p.hopFrom !== null) {
         const k = (time - p.hopFrom) / 460;
-        if (k >= 1) p.hopFrom = null;
-        else lift += Math.sin(k * Math.PI) * p.height * 0.09;
+        if (k >= 1) {
+          p.hopFrom = null;
+          p.squashVel -= 2.1;
+        } else if (!activeEmote) {
+          lift += Math.sin(k * Math.PI) * p.height * 0.095;
+        }
       }
+      const springX = this.reduceMotion ? 1 : 1 - p.squash * 0.65;
+      const springY = this.reduceMotion ? 1 : 1 + p.squash;
       if (this.reduceMotion) {
+        dxPx = 0;
         lift = 0;
         lean = 0;
+        motionScaleX = 1;
+        motionScaleY = 1;
+        visualFacing = p.facing;
       }
-      p.image.setFlipX(p.facing < 0);
-      p.image.setPosition(feet.x, feet.y - lift);
+      p.image.setFlipX(visualFacing < 0);
+      p.image.setPosition(feet.x + dxPx, feet.y - lift);
       p.image.setRotation(lean);
-      p.image.setScale(p.scale * p.grow * (1 - 0.004 * breath), p.scale * p.grow * (1 + 0.012 * breath));
+      p.image.setScale(p.scale * p.grow * motionScaleX * springX, p.scale * p.grow * motionScaleY * springY);
 
-      // A foot off the floor makes the shadow a touch smaller and lighter.
-      const footUp = pose === "walk-b" || pose === "walk-c";
-      const w = p.height * (TILE.w / TILE.h) * SHADOW_WIDTH * p.grow * (footUp ? 0.9 : 1);
-      const fade = footUp ? 0.8 : 1;
-      for (const part of [p.shadow.rim, p.shadow.core]) part.setPosition(feet.x, feet.y - p.height * 0.01).setScale(w / 100);
+      // Shadow tracks horizontal movement on the floor and shrinks/softens cleanly as the character jumps!
+      const footUp = wantPose === "walk-b" || wantPose === "walk-c";
+      const airFactor = clamp(1 - (lift / Math.max(1, p.height)) * 2.1, 0.58, 1);
+      const w = p.height * (TILE.w / TILE.h) * SHADOW_WIDTH * p.grow * (footUp ? 0.9 : 1) * airFactor;
+      const fade = (footUp ? 0.8 : 1) * airFactor;
+      for (const part of [p.shadow.rim, p.shadow.core]) part.setPosition(feet.x + dxPx, feet.y - p.height * 0.01).setScale(w / 100);
       // In the rewind the living step out of the picture: only the night's ghosts are there.
       const living = this.rewinding ? 0 : 1;
       p.image.setAlpha(living);
@@ -400,14 +616,14 @@ class BuildingScene extends Phaser.Scene {
       for (const p of this.people) if (p.at.x !== p.def.x || p.at.z !== p.def.z) positions[p.id] = p.at;
       state.setPositions(positions);
     }
-    // Your own detective stands in a gentle, pulsing gold ring.
+    // Your own detective stands in a gentle, pulsing gold ring planted firmly on the floor (even while jumping!).
     const mine = state.me ? this.people.find((q) => q.id === state.me) : undefined;
     if (this.mineRing) {
       this.mineRing.setVisible(Boolean(mine) && !this.rewinding);
       if (mine) {
         const w = Math.round(mine.height * (TILE.w / TILE.h) * 1.15);
         if (Math.abs(this.mineRing.width - w) >= 1) this.mineRing.setSize(w, w * 0.26);
-        this.mineRing.setPosition(mine.image.x, mine.image.y + mine.height * 0.005);
+        this.mineRing.setPosition(mine.shadow.core.x, mine.shadow.core.y + mine.height * 0.015);
         this.mineRing.setAlpha(this.reduceMotion ? 0.9 : 0.65 + 0.35 * Math.sin(time / 380));
       }
     }
@@ -417,7 +633,7 @@ class BuildingScene extends Phaser.Scene {
       // Re-shaping an ellipse rebuilds its outline, so only do it when the size really changes.
       const w = Math.round(lit.image.displayWidth * 0.8);
       if (Math.abs(this.glow.width - w) >= 1) this.glow.setSize(w, w * 0.22);
-      this.glow.setPosition(lit.image.x, lit.image.y);
+      this.glow.setPosition(lit.shadow.core.x, lit.shadow.core.y + lit.height * 0.01);
     }
   }
 
@@ -500,6 +716,7 @@ class BuildingScene extends Phaser.Scene {
       const path = stairsFrom(plate, p.at, climb);
       if (path) {
         p.route = path;
+        p.stairDir = climb;
         p.target = null;
         p.running = running;
         p.walkingSince ??= time;
@@ -518,6 +735,7 @@ class BuildingScene extends Phaser.Scene {
         p.route.shift();
         if (!p.route.length) {
           p.route = null;
+          p.stairDir = 0;
           p.walkingSince = null;
           p.running = false;
           this.steering = 0;
@@ -619,10 +837,203 @@ class BuildingScene extends Phaser.Scene {
     return onRoom(this.view, plate, target.id, this.cam.zoom, this.range) ?? this.cam;
   }
 
-  /** A close-up on someone, from where their sprite is now (so it keeps up once people walk). */
+  /** Spawns themed in-world particles tailored to each emote's body choreography. */
+  private spawnEmoteFx(who: Person, anim: EmoteAnim) {
+    const cx = who.image.x;
+    const cy = who.image.y - who.height * 0.72;
+    if (anim === "cheer") {
+      const palette = [0xffe066, 0x6ff2e8, 0xff85a6, 0xffffff];
+      for (let i = 0; i < 16; i++) {
+        const ang = -Math.PI * 0.92 + (i / 15) * Math.PI * 0.84 + (Math.random() - 0.5) * 0.16;
+        const spd = 95 + Math.random() * 115;
+        this.sparkles.push({
+          x: cx + (Math.random() - 0.5) * 24,
+          y: cy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 45,
+          r: 4.5 + Math.random() * 4.5,
+          age: 0,
+          life: 0.72 + Math.random() * 0.3,
+          color: palette[i % palette.length],
+        });
+      }
+    } else if (anim === "gasp") {
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        const spd = 115 + Math.random() * 65;
+        this.sparkles.push({
+          x: cx,
+          y: cy - 10,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 20,
+          r: 4.8 + Math.random() * 3.5,
+          age: 0,
+          life: 0.42 + Math.random() * 0.18,
+          color: i % 2 === 0 ? 0xffe066 : 0xff7070,
+        });
+      }
+    } else if (anim === "idea") {
+      for (let i = 0; i < 12; i++) {
+        const ang = -Math.PI + (i / 11) * Math.PI;
+        const spd = 55 + Math.random() * 75;
+        this.sparkles.push({
+          x: cx + Math.cos(ang) * 18,
+          y: cy - 22,
+          vx: Math.cos(ang) * spd * 0.7,
+          vy: -65 - Math.random() * 75,
+          r: 5 + Math.random() * 4,
+          age: 0,
+          life: 0.65 + Math.random() * 0.28,
+          color: i % 2 === 0 ? 0xffe66d : 0xfff8dc,
+        });
+      }
+    } else if (anim === "coffee") {
+      // Soft rising warm steam puffs!
+      for (let i = 0; i < 8; i++) {
+        this.dust.push({
+          x: cx + who.facing * (14 + Math.random() * 18),
+          y: cy + 12 - Math.random() * 16,
+          vx: (Math.random() - 0.5) * 22,
+          vy: -(32 + Math.random() * 36),
+          r: 5.5 + Math.random() * 4,
+          age: 0,
+          life: 0.75 + Math.random() * 0.35,
+          color: 0xf7f1e3,
+        });
+      }
+    } else if (anim === "inspect") {
+      for (let i = 0; i < 9; i++) {
+        this.sparkles.push({
+          x: cx + who.facing * (28 + Math.random() * 36),
+          y: cy + 10 + (Math.random() - 0.5) * 34,
+          vx: who.facing * (20 + Math.random() * 45),
+          vy: -(25 + Math.random() * 45),
+          r: 4 + Math.random() * 3.5,
+          age: 0,
+          life: 0.52 + Math.random() * 0.22,
+          color: i % 2 === 0 ? 0x8cefff : 0xfff4d6,
+        });
+      }
+    } else if (anim === "point") {
+      for (let i = 0; i < 10; i++) {
+        this.sparkles.push({
+          x: cx + who.facing * 24,
+          y: cy + (Math.random() - 0.5) * 26,
+          vx: who.facing * (110 + Math.random() * 95),
+          vy: (Math.random() - 0.5) * 45 - 15,
+          r: 4 + Math.random() * 3.5,
+          age: 0,
+          life: 0.45 + Math.random() * 0.2,
+          color: i % 2 === 0 ? 0xf2b33d : 0xfff4e0,
+        });
+      }
+    } else if (anim === "sus") {
+      for (let i = 0; i < 8; i++) {
+        this.sparkles.push({
+          x: cx + (Math.random() - 0.5) * 42,
+          y: cy - 8 + (Math.random() - 0.5) * 18,
+          vx: (Math.random() - 0.5) * 35,
+          vy: -(38 + Math.random() * 45),
+          r: 3.8 + Math.random() * 3,
+          age: 0,
+          life: 0.58 + Math.random() * 0.24,
+          color: i % 2 === 0 ? 0xc0a3ff : 0xf2b33d,
+        });
+      }
+    } else {
+      // Friendly wave sparkles arcing overhead
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI * 0.85 + (i / 9) * Math.PI * 0.7;
+        const spd = 55 + Math.random() * 65;
+        this.sparkles.push({
+          x: cx + who.facing * 12,
+          y: cy - 10,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 20,
+          r: 4 + Math.random() * 3.5,
+          age: 0,
+          life: 0.55 + Math.random() * 0.22,
+          color: i % 2 === 0 ? 0xffdf73 : 0xfff4e0,
+        });
+      }
+    }
+  }
+
+  /** Draws footstep dust puffs & celebratory golden star bursts triggered by emotes or clue finds. */
+  private updateEffects(time: number, dt: number, state: ReturnType<WorldStore["getState"]>) {
+    if (!this.fxLayer) return;
+    this.fxLayer.clear();
+    if (this.rewinding || this.reduceMotion) return;
+
+    // Trigger hops & sparkle bursts for standalone bursts (clue finds, pins) without colliding with active emote choreography.
+    for (const b of state.bursts) {
+      const key = `${b.sticker}:${b.at}`;
+      if (this.seenBursts.has(key)) continue;
+      this.seenBursts.add(key);
+      const who = this.people.find((p) => p.id === b.sticker);
+      if (!who || who.emoteAnim) continue;
+      who.hopFrom = time;
+      const cx = who.image.x;
+      const cy = who.image.y - who.height * 0.72;
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.35;
+        const spd = 65 + Math.random() * 95;
+        this.sparkles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 35,
+          r: 4.5 + Math.random() * 4.5,
+          age: 0,
+          life: 0.55 + Math.random() * 0.25,
+          color: i % 3 === 0 ? 0xfff4e0 : b.color,
+        });
+      }
+    }
+    if (this.seenBursts.size > 40) {
+      const liveKeys = new Set(state.bursts.map((b) => `${b.sticker}:${b.at}`));
+      for (const k of this.seenBursts) if (!liveKeys.has(k)) this.seenBursts.delete(k);
+    }
+
+    const s = Math.min(dt, 60) / 1000;
+    // Dust puffs & outdoor rain-puddle boot splashes
+    this.dust = this.dust.filter((d) => d.age < d.life);
+    for (const d of this.dust) {
+      d.age += s;
+      d.x += d.vx * s;
+      d.y += d.vy * s;
+      if (d.gravity) d.vy += d.gravity * s;
+      else d.vx *= 0.92;
+      const k = d.age / d.life;
+      const alpha = d.gravity ? (1 - k) * 0.85 : (1 - k) * 0.48;
+      const radius = d.gravity ? d.r * (1 - k * 0.45) : d.r * (0.7 + k * 0.9);
+      this.fxLayer.fillStyle(d.color, alpha).fillCircle(d.x, d.y, radius);
+    }
+    // Sparkles
+    this.sparkles = this.sparkles.filter((sp) => sp.age < sp.life);
+    for (const sp of this.sparkles) {
+      sp.age += s;
+      sp.x += sp.vx * s;
+      sp.y += sp.vy * s;
+      sp.vy += 170 * s;
+      const k = sp.age / sp.life;
+      const sz = sp.r * (1 - k * 0.65);
+      const a = 1 - k;
+      this.fxLayer.fillStyle(sp.color, a);
+      this.fxLayer.fillCircle(sp.x, sp.y, sz * 0.65);
+      this.fxLayer.lineStyle(2, sp.color, a * 0.85);
+      this.fxLayer.lineBetween(sp.x - sz * 1.4, sp.y, sp.x + sz * 1.4, sp.y);
+      this.fxLayer.lineBetween(sp.x, sp.y - sz * 1.4, sp.x, sp.y + sz * 1.4);
+    }
+  }
+
+  /** A close-up on someone, from where their sprite is now (with gentle look-ahead while walking). */
   private followCamera(id: string): Camera | null {
     const p = this.people.find((x) => x.id === id);
-    return p ? closeUpOn(this.view, this.options.plate, p.image.x, p.image.y - p.height * 0.45) : null;
+    if (!p) return null;
+    const wantLead = !this.reduceMotion && p.walkingSince !== null ? p.facing * (p.running ? 110 : 55) : 0;
+    this.lookAhead += (wantLead - this.lookAhead) * 0.08;
+    return closeUpOn(this.view, this.options.plate, p.image.x + this.lookAhead, p.image.y - p.height * 0.45);
   }
 
   private follow(id: string | null) {

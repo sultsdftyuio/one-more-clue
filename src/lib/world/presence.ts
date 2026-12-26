@@ -103,6 +103,22 @@ export class WorldPresence {
     transport.send({ k: "flash", id: me.id, r: room });
   }
 
+  /** Quick reaction sticker over my detective on every phone. */
+  emote(icon: string, label?: string) {
+    const { me, transport, store, stickerOf } = this.o;
+    const sticker = stickerOf(me.id);
+    if (sticker) store.getState().addEmote({ by: me.id, sticker, icon, label, at: Date.now() });
+    transport.send({ k: "emote", id: me.id, e: icon, ...(label ? { l: label } : {}) });
+  }
+
+  /** Ping right where my detective is standing ("come here!"). */
+  pingHere(note?: string) {
+    const { me, transport, store, roomAt, whereAmI } = this.o;
+    const at = this.here ?? whereAmI();
+    store.getState().addPing({ by: me.id, spot: null, x: at.x, z: at.z + 75, at: Date.now(), ...(note ? { note } : {}) });
+    transport.send({ k: "ping", id: me.id, x: at.x, z: at.z + 75, r: roomAt(at.x, at.z) });
+  }
+
   /** My rewind slider (only the Archivist's phone sets one): drags at most CURSOR_HZ a second, freezes at once. */
   private lastCursor = -Infinity;
   private lastFrozen = false;
@@ -156,6 +172,8 @@ export class WorldPresence {
       store.getState().receiveCursor(message.id, message.m, message.f);
     } else if (message.k === "flash" && typeof message.r === "string") {
       store.getState().addFlash({ room: message.r, by: message.id, at: Date.now() });
+    } else if (message.k === "emote" && typeof message.e === "string") {
+      store.getState().addEmote({ by: message.id, sticker, icon: message.e, label: message.l, at: Date.now() });
     } else if (message.k === "ping" && message.z !== undefined) {
       store.getState().addPing({ by: message.id, spot: message.spot ?? null, x: message.x, z: message.z, at: Date.now() });
     }

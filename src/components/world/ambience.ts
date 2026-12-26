@@ -53,14 +53,15 @@ export class Ambience {
   private nextFoghorn = 18000;
   private drawnStill = false;
 
-  constructor(scene: Phaser.Scene, plate: WorldPlate, reducedMotion: boolean) {
+  constructor(scene: Phaser.Scene, plate: WorldPlate, reducedMotion: boolean, layer?: Phaser.GameObjects.Layer) {
     this.plate = plate;
     this.still = reducedMotion;
     const a = plate.ambience;
-    // Clouds sit in their own layer that scrolls at 70% of the camera, which is the parallax.
+    // Clouds sit in their own graphics object that scrolls at 70% of the camera (parallax).
     this.sky = scene.add.graphics().setScrollFactor(0.7);
     this.back = scene.add.graphics();
     this.glow = scene.add.graphics().setBlendMode(Phaser.BlendModes.ADD);
+    layer?.add([this.sky, this.back, this.glow]);
 
     for (const [i, area] of a.rain.entries()) {
       const n = Math.round(((area.x1 - area.x0) * (area.z1 - area.z0) * RAIN_DENSITY) / 10000);

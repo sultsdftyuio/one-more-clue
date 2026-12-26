@@ -12,7 +12,25 @@ import { worldOf, type WorldPlate } from "@/lib/world/plates";
 import type { Mood } from "@/lib/world/sprites";
 import { stairsFrom } from "@/lib/world/steer";
 import { createWorldStore, type WorldStore } from "@/lib/world/store";
+import {
+  activeRewindSightings,
+  generateHarborNight,
+  HARBOR_REWIND_ROOMS,
+  HARBOR_SUSPECTS,
+  type HarborClue,
+  type HarborSuspectId,
+} from "@/lib/world/harborMystery";
 import { worldArt } from "./assets";
+import {
+  HarborCaseBoard,
+  HarborClueMarkers,
+  HarborCluePopup,
+  HarborConfrontationModal,
+  HarborGhostTags,
+  HarborRewindDeck,
+  HarborSolvedModal,
+  HarborTruthReplay,
+} from "./HarborMysteryUI";
 import { SideJobFrame, type Stars } from "./jobs/frame";
 import { CoffeeRun, Rewire } from "./jobs/games-a";
 import { WatchMonitors } from "./jobs/games-c";
@@ -54,10 +72,10 @@ const INTERACTIVE_PROPS: InteractiveProp[] = [
 ];
 
 const BUILDINGS = [
-  { id: "records", label: "Harbor FM", tone: "bg-[#FF6E99] text-ink" },
-  { id: "halden_lobby", label: "Halden Lab", tone: "bg-[#8FA8E8] text-ink" },
-  { id: "bakery", label: "Bakery", tone: "bg-[#E6A345] text-ink" },
-  { id: "antiques", label: "Antiques", tone: "bg-[#4AD496] text-ink" },
+  { id: "records", building: "radio" as const, label: "Harbor FM", tone: "bg-[#FF6E99] text-ink" },
+  { id: "halden_lobby", building: "halden" as const, label: "Halden Lab", tone: "bg-[#8FA8E8] text-ink" },
+  { id: "bakery", building: "bakery" as const, label: "Bakery", tone: "bg-[#E6A345] text-ink" },
+  { id: "antiques", building: "antiques" as const, label: "Antiques", tone: "bg-[#4AD496] text-ink" },
 ];
 
 const DETECTIVES = [
@@ -108,53 +126,6 @@ function harborCast(mine: string): Record<string, CastMember> {
     clara: { id: "clara", name: "Clara", tag: "Clara", line: "Halden Lab 4 · Fawn Engineer", suspect: "rectangle", blurb: "Runs late-night robotics calibrations inside Halden Innovation Building.", me: false },
   };
 }
-
-const HARBOR_OPENING_SHOTS: CinematicShot[] = [
-  {
-    ms: 2800,
-    target: { kind: "whole" },
-    kicker: "11:40 PM · RAINY HARBOR OLD TOWN",
-    title: "NIGHT 1 · ONE MORE CLUE",
-    caption: "A coastal storm rolls across the four buildings of Cozy Harbor...",
-    sfx: "foghorn",
-  },
-  {
-    ms: 2900,
-    target: { kind: "room", id: "studio" },
-    kicker: "HARBOR FM · 99.1 ON AIR",
-    caption: "At 9:12 PM, Nora's late-night broadcast went dead for forty seconds.",
-    voice: "nora",
-    sfx: "cineHit",
-    emote: { sticker: "nora", icon: "📡", label: "Signal lost?!" },
-  },
-  {
-    ms: 2900,
-    target: { kind: "room", id: "halden_lab4" },
-    kicker: "HALDEN INNOVATION · LAB 4",
-    caption: "Two minutes later, the prototype chip vanished from Clara's locked bench.",
-    voice: "clara",
-    sfx: "thunder",
-    emote: { sticker: "clara", icon: "❗", label: "It's gone!" },
-  },
-  {
-    ms: 2800,
-    target: { kind: "room", id: "bakery" },
-    kicker: "HARBOR BAKERY & ANTIQUES",
-    caption: "Marco saw a shadow sprint past the pier lamp toward Black Cat Antiques...",
-    voice: "marco",
-    sfx: "pianoChord",
-    emote: { sticker: "marco", icon: "👀", label: "Over there!" },
-  },
-  {
-    ms: 2400,
-    target: { kind: "person", id: "sam" },
-    kicker: "CASE OPEN · YOUR MOVE",
-    caption: "Split up across the street, catch every lie, and solve the night before dawn.",
-    voice: "sam",
-    sfx: "found",
-    emote: { sticker: "sam", icon: "🔍", label: "Let's go." },
-  },
-];
 
 const LEFT = new Set(["ArrowLeft", "a", "A"]);
 const RIGHT = new Set(["ArrowRight", "d", "D"]);
@@ -276,11 +247,70 @@ export function HarborStreetPreview() {
   const [moodIdx, setMoodIdx] = useState<Record<string, number>>({});
   const [audioOn, setAudioOn] = useState(true);
 
+  // Endless Harbor Crime Simulator state (new seeded mystery every Next Night!)
+  const [nightNumber, setNightNumber] = useState(1);
+  const night = useMemo(() => generateHarborNight(nightNumber), [nightNumber]);
+  const [foundIds, setFoundIds] = useState<Set<string>>(() => new Set());
+  const [interviewed, setInterviewed] = useState<Set<HarborSuspectId>>(() => new Set());
+  const [activeClue, setActiveClue] = useState<HarborClue | null>(null);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [confrontOpen, setConfrontOpen] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
+  const [solvedOpen, setSolvedOpen] = useState(false);
+  const [mistakes, setMistakes] = useState(0);
+  const [emotesUsed, setEmotesUsed] = useState(0);
+  const startedAt = useRef(Date.now());
+
   const ready = useStore(store, (s) => s.status.stage === "ready");
   const selected = useStore(store, (s) => s.selected);
   const positions = useStore(store, (s) => s.positions);
+  const rewinding = useStore(store, (s) => s.rewind.open);
   const pos = positions[mine];
   const reactTimer = useRef<number | null>(null);
+
+  const sightings = useMemo(
+    () => (replayOpen ? night.truthReplaySightings : activeRewindSightings(night, foundIds, interviewed)),
+    [replayOpen, night, foundIds, interviewed],
+  );
+
+  // Feed live Harbor sightings into the Phaser Rewind ghost engine!
+  useEffect(() => {
+    store.getState().setRewindMap({ rooms: HARBOR_REWIND_ROOMS, sightings });
+  }, [store, sightings]);
+
+  const openingShots = useMemo<CinematicShot[]>(
+    () => [
+      {
+        ms: 2900,
+        target: { kind: "whole" },
+        kicker: `11:40 PM · RAINY HARBOR OLD TOWN`,
+        title: `NIGHT #${night.nightNumber} · ${night.title}`,
+        caption: "Rain drums across the four buildings of Cozy Harbor. Another quiet night — until a crime shakes the street.",
+        sfx: "foghorn",
+      },
+      {
+        ms: 3400,
+        target: { kind: "room", id: night.targetRoom },
+        kicker: `CRIME SCENE · ${night.targetBuildingName.toUpperCase()}`,
+        caption: night.headline,
+        sfx: "cineHit",
+      },
+      {
+        ms: 2600,
+        target: { kind: "person", id: mine },
+        kicker: "YOUR SHIFT BEGINS",
+        caption: "Search for glowing clues, rewind the rainy street to spot alibi clashes, and crack the culprit's lies!",
+        voice: mine,
+        sfx: "found",
+        emote: { sticker: mine, icon: "🔍", label: "Let's go!" },
+      },
+    ],
+    [night, mine],
+  );
+
+  const anyModalOpen = Boolean(
+    activeGame || activeClue || boardOpen || confrontOpen || solvedOpen || replayOpen || cinematicOpen || rewinding,
+  );
 
   useEffect(() => {
     return () => {
@@ -336,6 +366,11 @@ export function HarborStreetPreview() {
     const base = plate.people.find((p) => p.id === mine);
     return pos ?? (base ? { x: base.x, z: base.z } : null);
   }, [plate, mine, pos]);
+
+  const nearClue = useMemo(() => {
+    if (!myAt) return null;
+    return night.clues.find((c) => Math.abs(c.x - myAt.x) < 92 && Math.abs(c.z - myAt.z) < 120) ?? null;
+  }, [myAt, night]);
 
   const nearProp = useMemo(() => {
     if (!myAt) return null;
@@ -401,26 +436,98 @@ export function HarborStreetPreview() {
     [lampOn, vinylOn, mine, store],
   );
 
+  const inspectClue = useCallback(
+    (clue: HarborClue) => {
+      unlock();
+      const s = store.getState();
+      s.select(null);
+      setRemark(null);
+      const isNew = !foundIds.has(clue.id);
+      if (isNew) {
+        setFoundIds((prev) => new Set(prev).add(clue.id));
+        play("found");
+        s.addEmote({ by: "me", sticker: mine, icon: clue.icon, label: "Clue!", anim: "cheer", at: Date.now() });
+      } else {
+        play("tap");
+      }
+      setActiveClue(clue);
+    },
+    [foundIds, mine, store],
+  );
+
+  const openRewind = useCallback(() => {
+    unlock();
+    setRemark(null);
+    setActiveClue(null);
+    setBoardOpen(false);
+    const s = store.getState();
+    s.select(null);
+    s.openRewind(true);
+    s.dragRewind(night.crimeMinute, "me", false);
+    s.look({ kind: "whole" });
+    play("whoosh");
+  }, [store, night.crimeMinute]);
+
+  const closeRewind = useCallback(() => {
+    const s = store.getState();
+    s.openRewind(false);
+    s.look({ kind: "person", id: mine });
+  }, [store, mine]);
+
+  const startNextNight = useCallback(() => {
+    unlock();
+    const s = store.getState();
+    s.openRewind(false);
+    s.select(null);
+    for (const sid of ["marco", "arthur", "nora", "clara"]) s.setMood(sid, "idle");
+    setSolvedOpen(false);
+    setReplayOpen(false);
+    setConfrontOpen(false);
+    setBoardOpen(false);
+    setActiveClue(null);
+    setRemark(null);
+    setFoundIds(new Set());
+    setInterviewed(new Set());
+    setMistakes(0);
+    setEmotesUsed(0);
+    startedAt.current = Date.now();
+    setNightNumber((n) => n + 1);
+    setCinematicOpen(true);
+  }, [store]);
+
   const talkToLocal = useCallback(
     (locId: string) => {
       unlock();
       const next = ((moodIdx[locId] ?? 0) + 1) % MOOD_CYCLE.length;
       setMoodIdx((m) => ({ ...m, [locId]: next }));
-      const mood = MOOD_CYCLE[next];
       const s = store.getState();
       s.select(null);
+      const suspectId = locId as HarborSuspectId;
+      const stmt = night.statements[suspectId];
+      if (stmt) {
+        setInterviewed((prev) => new Set(prev).add(suspectId));
+        const mood: Mood = suspectId === night.culprit ? "nervous" : stmt.witnessTip ? "smug" : "idle";
+        s.setMood(locId, mood);
+        s.setTalking(locId, Date.now() + 2600);
+        s.addBurst({ sticker: locId, color: 0xf2b33d, at: Date.now() });
+        play(suspectId === night.culprit ? "emoteSus" : "emoteWave");
+        const fullLine = stmt.witnessTip ? `${stmt.alibiLine} — 👁 ${stmt.witnessTip}` : stmt.alibiLine;
+        setRemark({ name: `${HARBOR_SUSPECTS[suspectId].name} · Alibi logged`, line: fullLine, voice: locId });
+        return;
+      }
+      const mood = MOOD_CYCLE[next];
       s.setMood(locId, mood);
       s.addBurst({ sticker: locId, color: 0xf2b33d, at: Date.now() });
       play(mood === "shocked" ? "emoteGasp" : mood === "nervous" ? "emoteSus" : "emoteWave");
       const lines = LOCAL_LINES[locId] ?? ["..."];
       setRemark({ name: `${locId.toUpperCase()} · (${mood})`, line: lines[next % lines.length], voice: locId });
     },
-    [moodIdx, store],
+    [moodIdx, night, store],
   );
 
   // Keyboard steering + E interaction
   useEffect(() => {
-    if (!plate || activeGame || cinematicOpen) return;
+    if (!plate || anyModalOpen) return;
     const held = new Set<string>();
     const syncDir = () => {
       const l = [...held].some((k) => LEFT.has(k));
@@ -448,6 +555,10 @@ export function HarborStreetPreview() {
         return;
       }
       if (e.key === "e" || e.key === "E") {
+        if (nearClue) {
+          inspectClue(nearClue);
+          return;
+        }
         if (nearProp) {
           triggerProp(nearProp);
           return;
@@ -487,10 +598,11 @@ export function HarborStreetPreview() {
       window.removeEventListener("blur", clearHeld);
       clearHeld();
     };
-  }, [plate, activeGame, cinematicOpen, nearProp, nearLocal, myAt, triggerProp, talkToLocal, store]);
+  }, [plate, anyModalOpen, nearClue, nearProp, nearLocal, myAt, inspectClue, triggerProp, talkToLocal, store]);
 
   const sendEmote = (preset: EmotePreset) => {
     unlock();
+    setEmotesUsed((n) => n + 1);
     const s = store.getState();
     s.addEmote({ by: "me", sticker: mine, icon: preset.icon, label: preset.label, anim: preset.anim, at: Date.now() });
     // Living Neighborhood Reaction: if you emote near a local, they emotionally AND physically react right back!
@@ -529,15 +641,28 @@ export function HarborStreetPreview() {
     <WorldContext.Provider value={store}>
       <div className="fixed inset-0 touch-none overflow-hidden bg-[#0c1226] text-cream select-none">
         <WorldCanvas key={demo} store={store} plate={plate} art={art} />
-        {!cinematicOpen && <WorldRoomTags plate={plate} />}
-        {!cinematicOpen && <WorldTags plate={plate} cast={cast} marks={{}} />}
-        {!cinematicOpen && <WorldPropMarkers plate={plate} store={store} nearId={nearProp?.id ?? null} lampOn={lampOn} vinylOn={vinylOn} onTrigger={triggerProp} />}
+        {!cinematicOpen && !replayOpen && <WorldRoomTags plate={plate} />}
+        {!cinematicOpen && !replayOpen && <WorldTags plate={plate} cast={cast} marks={{}} />}
+        {!cinematicOpen && !replayOpen && !rewinding && (
+          <WorldPropMarkers plate={plate} store={store} nearId={nearProp?.id ?? null} lampOn={lampOn} vinylOn={vinylOn} onTrigger={triggerProp} />
+        )}
+        {!cinematicOpen && !replayOpen && (
+          <HarborClueMarkers
+            plate={plate}
+            store={store}
+            night={night}
+            foundIds={foundIds}
+            nearClueId={nearClue?.id ?? null}
+            onInspectClue={inspectClue}
+          />
+        )}
+        <HarborGhostTags plate={plate} store={store} />
         <WorldPings plate={plate} view={null} />
         <WorldEmoteBubbles plate={plate} view={null} stickers={{}} />
-        {!cinematicOpen && <WorldRoomBanner plate={plate} mine={mine} />}
+        {!cinematicOpen && !replayOpen && !rewinding && <WorldRoomBanner plate={plate} mine={mine} />}
 
-        {/* Top Bar: LIVE DEMO 1 vs DEMO 2 SWITCHER + Buildings + Detectives */}
-        {!cinematicOpen && <header className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
+        {/* Top Bar: LIVE DEMO 1 vs DEMO 2 SWITCHER + Buildings (with Crime Scene badge!) + Detectives */}
+        {!cinematicOpen && !replayOpen && <header className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
           <div className="flex flex-col items-start gap-2">
             <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border-[3px] border-ink bg-night/95 px-2.5 py-1.5 shadow-pop-sm">
               {/* Big Clear Demo 1 / Demo 2 Toggle! */}
@@ -565,24 +690,50 @@ export function HarborStreetPreview() {
               </div>
 
               <div className="ml-1 flex flex-wrap items-center gap-1">
-                {BUILDINGS.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => {
-                      unlock();
-                      setRemark(null);
-                      store.getState().select(null);
-                      store.getState().look({ kind: "room", id: b.id });
-                    }}
-                    className={cx("rounded-full border-2 border-ink px-2.5 py-0.5 text-xs font-extrabold shadow-pop-sm transition hover:-translate-y-0.5 cursor-pointer", b.tone)}
-                  >
-                    {b.label}
-                  </button>
-                ))}
+                {BUILDINGS.map((b) => {
+                  const isCrimeScene = b.building === night.targetBuilding;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => {
+                        unlock();
+                        setRemark(null);
+                        store.getState().select(null);
+                        store.getState().look({ kind: "room", id: isCrimeScene ? night.targetRoom : b.id });
+                      }}
+                      className={cx(
+                        "relative inline-flex items-center gap-1 rounded-full border-2 border-ink px-2.5 py-0.5 text-xs font-extrabold shadow-pop-sm transition hover:-translate-y-0.5 cursor-pointer",
+                        b.tone,
+                      )}
+                      title={isCrimeScene ? `Crime scene tonight: ${night.title}` : `Jump to ${b.label}`}
+                    >
+                      {isCrimeScene && <span className="size-2 animate-ping rounded-full bg-coral" aria-hidden="true" />}
+                      <span>{b.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <WorldMinimap plate={plate} picture={art.plateMap} mine={mine} />
+            <div className="flex items-start gap-2">
+              <WorldMinimap plate={plate} picture={art.plateMap} mine={mine} />
+              <button
+                type="button"
+                onClick={() => {
+                  unlock();
+                  setBoardOpen(true);
+                }}
+                className="pointer-events-auto flex items-center gap-2 rounded-2xl border-[2.5px] border-ink bg-night/95 px-3 py-1.5 text-left text-cream shadow-pop-sm transition hover:bg-[#1e294a] cursor-pointer"
+              >
+                <span className="text-lg leading-none">{night.missingIcon}</span>
+                <div>
+                  <p className="text-[10px] font-black tracking-wider text-mustard uppercase">
+                    Night #{night.nightNumber} · {foundIds.size}/{night.clues.length} Clues
+                  </p>
+                  <p className="max-w-[12rem] truncate font-display text-xs leading-tight text-cream">{night.title}</p>
+                </div>
+              </button>
+            </div>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border-[3px] border-ink bg-night/92 px-2.5 py-1.5 shadow-pop-sm">
@@ -604,7 +755,7 @@ export function HarborStreetPreview() {
         </header>}
 
         {/* Floating Context Action Prompts (Stairs OR Talk to Local!) */}
-        {!cinematicOpen && !activeGame && (stairs.up || stairs.down || (nearLocal && !nearProp)) && (
+        {!anyModalOpen && (stairs.up || stairs.down || (nearLocal && !nearProp && !nearClue)) && (
           <div className="pointer-events-auto fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2">
             {stairs.up && (
               <button
@@ -636,7 +787,7 @@ export function HarborStreetPreview() {
           </div>
         )}
 
-        {remark && !cinematicOpen && (
+        {remark && !anyModalOpen && (
           <button
             type="button"
             onClick={() => setRemark(null)}
@@ -647,7 +798,7 @@ export function HarborStreetPreview() {
           </button>
         )}
 
-        {member && !cinematicOpen && !activeGame && (
+        {member && !anyModalOpen && (
           <div className="pointer-events-auto fixed bottom-20 left-1/2 z-30 w-[min(24rem,90vw)] -translate-x-1/2 animate-pop-in rounded-3xl border-[3px] border-ink bg-cream p-4 pr-10 text-ink shadow-card">
             <h2 className="font-display text-2xl leading-tight">{member.name}</h2>
             <p className="text-xs font-extrabold text-ink/65">{member.line}</p>
@@ -677,10 +828,14 @@ export function HarborStreetPreview() {
             title="Night Watch · CCTV"
             place="Halden Innovation · Security"
             help="lightbulb"
-            helpText={() => "Revealed a suspect sighting!"}
+            helpText={() => "Unlocked tonight's Harbor CCTV sighting!"}
             backdrop="bg-[#182438]"
             prompt="Tap each alert on the monitors"
-            onFinish={async (_stars: Stars) => true}
+            onFinish={async (_stars: Stars) => {
+              const cctvClue = night.clues.find((c) => c.kind === "cctv");
+              if (cctvClue) setFoundIds((prev) => new Set(prev).add(cctvClue.id));
+              return true;
+            }}
             onClose={() => setActiveGame(null)}
           >
             {(done) => <WatchMonitors onDone={done} />}
@@ -715,11 +870,80 @@ export function HarborStreetPreview() {
           </SideJobFrame>
         )}
 
-        {/* Live In-Engine Phaser Opening Cinematic (zero video files!) */}
+        {/* Endless Mystery Modals: Clue Card, Case Board, Rewind Deck, Confrontation, Truth Replay & Solved! */}
+        {activeClue && (
+          <HarborCluePopup clue={activeClue} onClose={() => setActiveClue(null)} onOpenRewind={openRewind} />
+        )}
+        {boardOpen && (
+          <HarborCaseBoard
+            night={night}
+            foundIds={foundIds}
+            interviewed={interviewed}
+            onClose={() => setBoardOpen(false)}
+            onJumpRoom={(roomId) => store.getState().look({ kind: "room", id: roomId })}
+            onOpenRewind={openRewind}
+            onOpenSolve={() => setConfrontOpen(true)}
+          />
+        )}
+        {rewinding && !replayOpen && (
+          <HarborRewindDeck store={store} night={night} sightingCount={sightings.length} onClose={closeRewind} />
+        )}
+        {confrontOpen && (
+          <HarborConfrontationModal
+            night={night}
+            foundIds={foundIds}
+            onClose={() => setConfrontOpen(false)}
+            onSuspectMood={(sid, mood) => {
+              store.getState().setMood(sid, mood);
+              if (mood === "shocked" || mood === "cracked") {
+                store.getState().addEmote({ by: sid, sticker: sid, icon: mood === "cracked" ? "💥" : "😱", label: mood === "cracked" ? "Busted!" : "Wait—!", anim: "gasp", at: Date.now() });
+              }
+            }}
+            onMistake={() => setMistakes((m) => m + 1)}
+            onSolved={() => {
+              setConfrontOpen(false);
+              setReplayOpen(true);
+            }}
+          />
+        )}
+        {replayOpen && (
+          <HarborTruthReplay
+            store={store}
+            night={night}
+            onDone={() => {
+              store.getState().openRewind(false);
+              setReplayOpen(false);
+              setSolvedOpen(true);
+              play("emoteHappy");
+            }}
+          />
+        )}
+        {solvedOpen && (
+          <HarborSolvedModal
+            night={night}
+            stats={{
+              cluesFound: foundIds.size,
+              mistakes,
+              emotesUsed,
+              seconds: Math.round((Date.now() - startedAt.current) / 1000),
+            }}
+            onReplayTruth={() => {
+              setSolvedOpen(false);
+              setReplayOpen(true);
+            }}
+            onNextNight={startNextNight}
+            onKeepExploring={() => {
+              setSolvedOpen(false);
+              store.getState().look({ kind: "person", id: mine });
+            }}
+          />
+        )}
+
+        {/* Live In-Engine Phaser Opening Cinematic (dynamically adapts to tonight's crime!) */}
         {cinematicOpen && (
           <WorldCinematic
             store={store}
-            shots={HARBOR_OPENING_SHOTS}
+            shots={openingShots}
             onDone={() => {
               setCinematicOpen(false);
               store.getState().look({ kind: "person", id: mine });
@@ -727,12 +951,43 @@ export function HarborStreetPreview() {
           />
         )}
 
-        {/* Bottom Dock: Camera + Emotes + Cinematic + Sound + Touch Walk + Controls Legend */}
-        {!cinematicOpen && <footer className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-wrap items-end justify-between gap-2 px-3">
-          <div className="pointer-events-auto ml-11 flex items-center gap-2 sm:ml-12">
+        {/* Bottom Dock: Camera + Emotes + Mystery Controls + Cinematic + Sound + Touch Walk */}
+        {!cinematicOpen && !replayOpen && !rewinding && <footer className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-wrap items-end justify-between gap-2 px-3">
+          <div className="pointer-events-auto ml-11 flex flex-wrap items-center gap-2 sm:ml-12">
             <IconButton icon="building" label="Whole 4-building street" onClick={() => store.getState().look({ kind: "whole" })} />
             <IconButton icon="target" label="Follow me" onClick={() => store.getState().look({ kind: "person", id: mine })} />
-            <WorldEmoteControls onEmote={sendEmote} onPingHere={pingHere} disabled={cinematicOpen || Boolean(activeGame)} />
+            <WorldEmoteControls onEmote={sendEmote} onPingHere={pingHere} disabled={anyModalOpen} />
+            <button
+              type="button"
+              onClick={() => {
+                unlock();
+                setBoardOpen(true);
+              }}
+              className={cx(roundButton, "w-auto bg-cream px-3 text-xs font-black text-ink hover:bg-mustard")}
+              title="Open Case Board & Clues"
+            >
+              📋 Clues {foundIds.size}/{night.clues.length}
+            </button>
+            <button
+              type="button"
+              onClick={openRewind}
+              className={cx(roundButton, "w-auto bg-[#8fe3ff] px-3 text-xs font-black text-ink hover:bg-mustard")}
+              title="Rewind tonight's street timeline"
+            >
+              ⏪ Rewind
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                unlock();
+                setRemark(null);
+                setConfrontOpen(true);
+              }}
+              className={cx(roundButton, "w-auto bg-mustard px-3 text-xs font-black text-ink hover:brightness-105")}
+              title="Accuse & confront the culprit"
+            >
+              ⚖️ Solve
+            </button>
             <button
               type="button"
               onClick={() => {

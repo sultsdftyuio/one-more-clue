@@ -12,7 +12,7 @@ import { createStore } from "zustand/vanilla";
 import type { PlayerView } from "../game/engine.ts";
 import { sameCamera, type Camera, type Viewport, type ZoomRange } from "./camera.ts";
 import type { Spot } from "./geometry.ts";
-import type { Ghost } from "./rewind.ts";
+import type { Ghost, RewindSighting } from "./rewind.ts";
 import type { EmoteAnim } from "./anim.ts";
 import type { Mood } from "./sprites.ts";
 
@@ -76,6 +76,8 @@ export type WorldState = {
   cursor: { minute: number | null; frozen: boolean; n: number } | null;
   /** The ghosts the scene is drawing right now, for their tags and the clash lines. */
   ghosts: Ghost[];
+  /** Optional standalone Rewind map (used by Endless Harbor mode when no multiplayer PlayerView is active). */
+  rewindMap: { rooms: { id: string; name: string; away?: boolean; outdoor?: boolean }[]; sightings: RewindSighting[] } | null;
   /** Who is talking right now (a speech bubble is up), by person id, until when (Date.now ms): they bob as they talk. */
   talking: Record<string, number>;
   /** The thing my detective is standing at and can use, for the glow on it and the key bubble over it. */
@@ -137,6 +139,7 @@ export type WorldActions = {
   /** Someone's slider arrived on the live channel. */
   receiveCursor(by: string, minute: number | null, frozen: boolean): void;
   setGhosts(ghosts: Ghost[]): void;
+  setRewindMap(map: WorldState["rewindMap"]): void;
   addFlash(flash: { room: string; by: string; at: number }): void;
   setSteer(dx: number): void;
   setRun(run: boolean): void;
@@ -175,6 +178,7 @@ export function createWorldStore(initial: Partial<WorldState> = {}) {
     rewind: { open: false, minute: 0, frozenBy: null, following: null },
     cursor: null,
     ghosts: [],
+    rewindMap: null,
     flash: null,
     thenNow: null,
     steer: 0,
@@ -268,6 +272,7 @@ export function createWorldStore(initial: Partial<WorldState> = {}) {
       else if (thawed !== r.frozenBy) set({ rewind: { ...r, frozenBy: thawed } });
     },
     setGhosts: (ghosts) => set({ ghosts }),
+    setRewindMap: (rewindMap) => set({ rewindMap }),
     addFlash: (flash) => set({ flash }),
     setSteer: (dx) => {
       const steer = Math.sign(dx);

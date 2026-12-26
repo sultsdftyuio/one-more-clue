@@ -16,11 +16,11 @@ import { spriteOf, toPlate } from "@/lib/world/geometry";
 import type { WorldState } from "@/lib/world/store";
 import { useWorld, useWorldStore } from "./useWorld";
 
-const LEFT = new Set(["ArrowLeft", "a", "A"]);
-const RIGHT = new Set(["ArrowRight", "d", "D"]);
-const UP = new Set(["ArrowUp", "w", "W"]);
-const DOWN = new Set(["ArrowDown", "s", "S"]);
-const USE = new Set(["e", "E", " ", "Enter"]);
+const LEFT = new Set(["arrowleft", "a"]);
+const RIGHT = new Set(["arrowright", "d"]);
+const UP = new Set(["arrowup", "w"]);
+const DOWN = new Set(["arrowdown", "s"]);
+const USE = new Set(["e", " ", "enter"]);
 
 /** Keys are for walking only when nothing else wants them: no text box, no open sheet or game. */
 function keysAreFree(target: EventTarget | null) {
@@ -196,16 +196,17 @@ export function WorldControls({
         return;
       }
       if (!keysAreFree(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const lk = e.key.toLowerCase();
       shiftHeld.current = e.shiftKey;
-      if (LEFT.has(e.key) || RIGHT.has(e.key)) {
+      if (LEFT.has(lk) || RIGHT.has(lk)) {
         e.preventDefault();
-        held.current.add(e.key);
+        held.current.add(lk);
         steer();
-      } else if (UP.has(e.key) || DOWN.has(e.key)) {
+      } else if (UP.has(lk) || DOWN.has(lk)) {
         e.preventDefault();
         if (!e.repeat) {
           store.getState().setRun(e.shiftKey || touchSprintRef.current);
-          store.getState().requestClimb(UP.has(e.key) ? 1 : -1);
+          store.getState().requestClimb(UP.has(lk) ? 1 : -1);
         }
       } else if (choosingRef.current && /^[1-9]$/.test(e.key)) {
         e.preventDefault();
@@ -213,7 +214,7 @@ export function WorldControls({
       } else if (e.key === "Escape") {
         setRemark(null);
         store.getState().select(null);
-      } else if (USE.has(e.key) && !e.repeat) {
+      } else if (USE.has(lk) && !e.repeat) {
         // Space and Enter on a focused button press the button, as they should.
         if ((e.key === " " || e.key === "Enter") && (e.target as HTMLElement)?.tagName === "BUTTON") return;
         e.preventDefault();
@@ -227,7 +228,7 @@ export function WorldControls({
         return;
       }
       shiftHeld.current = e.shiftKey;
-      if (held.current.delete(e.key)) steer();
+      if (held.current.delete(e.key.toLowerCase())) steer();
     };
     const blur = () => {
       held.current.clear();

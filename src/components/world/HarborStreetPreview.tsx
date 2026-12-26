@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { Ambience, getAudioSettings, Music, play, setAudioSettings, speak, subscribeAudio, unlock } from "@/components/game/audio/sound";
 import { cx } from "@/lib/cx";
@@ -12,7 +12,25 @@ import { worldOf, type WorldPlate } from "@/lib/world/plates";
 import type { Mood } from "@/lib/world/sprites";
 import { stairsFrom } from "@/lib/world/steer";
 import { createWorldStore, type WorldStore } from "@/lib/world/store";
+import {
+  activeRewindSightings,
+  generateHarborNight,
+  HARBOR_REWIND_ROOMS,
+  HARBOR_SUSPECTS,
+  type HarborClue,
+  type HarborSuspectId,
+} from "@/lib/world/harborMystery";
 import { worldArt } from "./assets";
+import {
+  HarborCaseBoard,
+  HarborClueMarkers,
+  HarborCluePopup,
+  HarborConfrontationModal,
+  HarborGhostTags,
+  HarborRewindDeck,
+  HarborSolvedModal,
+  HarborTruthReplay,
+} from "./HarborMysteryUI";
 import { SideJobFrame, type Stars } from "./jobs/frame";
 import { CoffeeRun, Rewire } from "./jobs/games-a";
 import { WatchMonitors } from "./jobs/games-c";
@@ -54,10 +72,10 @@ const INTERACTIVE_PROPS: InteractiveProp[] = [
 ];
 
 const BUILDINGS = [
-  { id: "records", label: "Harbor FM", tone: "bg-[#FF6E99] text-ink" },
-  { id: "halden_lobby", label: "Halden Lab", tone: "bg-[#8FA8E8] text-ink" },
-  { id: "bakery", label: "Bakery", tone: "bg-[#E6A345] text-ink" },
-  { id: "antiques", label: "Antiques", tone: "bg-[#4AD496] text-ink" },
+  { id: "records", building: "radio" as const, label: "Harbor FM", tone: "bg-[#FF6E99] text-ink" },
+  { id: "halden_lobby", building: "halden" as const, label: "Halden Lab", tone: "bg-[#8FA8E8] text-ink" },
+  { id: "bakery", building: "bakery" as const, label: "Bakery", tone: "bg-[#E6A345] text-ink" },
+  { id: "antiques", building: "antiques" as const, label: "Antiques", tone: "bg-[#4AD496] text-ink" },
 ];
 
 const DETECTIVES = [
@@ -109,58 +127,6 @@ function harborCast(mine: string): Record<string, CastMember> {
   };
 }
 
-const HARBOR_OPENING_SHOTS: CinematicShot[] = [
-  {
-    ms: 2800,
-    target: { kind: "whole" },
-    kicker: "11:40 PM · RAINY HARBOR OLD TOWN",
-    title: "NIGHT 1 · ONE MORE CLUE",
-    caption: "A coastal storm rolls across the four buildings of Cozy Harbor...",
-    sfx: "foghorn",
-  },
-  {
-    ms: 2900,
-    target: { kind: "room", id: "studio" },
-    kicker: "HARBOR FM · 99.1 ON AIR",
-    caption: "At 9:12 PM, Nora's late-night broadcast went dead for forty seconds.",
-    voice: "nora",
-    sfx: "cineHit",
-    emote: { sticker: "nora", icon: "📡", label: "Signal lost?!" },
-  },
-  {
-    ms: 2900,
-    target: { kind: "room", id: "halden_lab4" },
-    kicker: "HALDEN INNOVATION · LAB 4",
-    caption: "Two minutes later, the prototype chip vanished from Clara's locked bench.",
-    voice: "clara",
-    sfx: "thunder",
-    emote: { sticker: "clara", icon: "❗", label: "It's gone!" },
-  },
-  {
-    ms: 2800,
-    target: { kind: "room", id: "bakery" },
-    kicker: "HARBOR BAKERY & ANTIQUES",
-    caption: "Marco saw a shadow sprint past the pier lamp toward Black Cat Antiques...",
-    voice: "marco",
-    sfx: "pianoChord",
-    emote: { sticker: "marco", icon: "👀", label: "Over there!" },
-  },
-  {
-    ms: 2400,
-    target: { kind: "person", id: "sam" },
-    kicker: "CASE OPEN · YOUR MOVE",
-    caption: "Split up across the street, catch every lie, and solve the night before dawn.",
-    voice: "sam",
-    sfx: "found",
-    emote: { sticker: "sam", icon: "🔍", label: "Let's go." },
-  },
-];
-
-const LEFT = new Set(["ArrowLeft", "a", "A"]);
-const RIGHT = new Set(["ArrowRight", "d", "D"]);
-const UP = new Set(["ArrowUp", "w", "W"]);
-const DOWN = new Set(["ArrowDown", "s", "S"]);
-
 /**
  * Floating Night-in-the-Woods-style interactive markers directly over real world props!
  * Click any marker (or walk near & press E) to launch a mini-game, toggle lights, or trigger live world effects.
@@ -180,67 +146,106 @@ function WorldPropMarkers({
   vinylOn: boolean;
   onTrigger: (prop: InteractiveProp) => void;
 }) {
-  const camera = useStore(store, (s) => s.camera);
-  const view = useStore(store, (s) => s.viewport);
-  if (!camera || !view.w || !view.h || !Number.isFinite(camera.x) || !Number.isFinite(camera.y) || !Number.isFinite(camera.zoom) || camera.zoom <= 0) return null;
+  const lampRef = useRef<HTMLDivElement>(null);
+  const vinylRef = useRef<HTMLDivElement>(null);
+  const propRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Position every overlay with GPU-composited translate3d via store.subscribe — ZERO React re-renders while walking!
+  useLayoutEffect(() => {
+    const lampPlate = toPlate(plate, 2905, 118);
+    const vinylPlate = toPlate(plate, 225, 145);
+    const propPlates = INTERACTIVE_PROPS.map((p) => ({ id: p.id, wp: toPlate(plate, p.x, p.z) }));
+    const place = () => {
+      const { camera, viewport: view } = store.getState();
+      const valid =
+        Boolean(camera && view.w && view.h && Number.isFinite(camera.x) && Number.isFinite(camera.y) && Number.isFinite(camera.zoom) && camera.zoom > 0);
+      if (lampRef.current) {
+        if (!valid) {
+          lampRef.current.style.visibility = "hidden";
+        } else {
+          const lp = plateToScreen(camera, view, lampPlate.x, lampPlate.y);
+          const r = Math.max(40, 145 * plate.pxPerCm * camera.zoom);
+          lampRef.current.style.visibility = "visible";
+          lampRef.current.style.width = `${(r * 2).toFixed(1)}px`;
+          lampRef.current.style.height = `${(r * 2).toFixed(1)}px`;
+          lampRef.current.style.transform = `translate3d(${(lp.x - r).toFixed(1)}px, ${(lp.y - r).toFixed(1)}px, 0)`;
+        }
+      }
+      if (vinylRef.current) {
+        if (!valid) {
+          vinylRef.current.style.visibility = "hidden";
+        } else {
+          const vp = plateToScreen(camera, view, vinylPlate.x, vinylPlate.y);
+          vinylRef.current.style.visibility = "visible";
+          vinylRef.current.style.transform = `translate3d(${vp.x.toFixed(1)}px, ${(vp.y - 26).toFixed(1)}px, 0) translate(-50%, -50%)`;
+        }
+      }
+      const zoomedIn = valid && camera.zoom >= 0.22;
+      for (const { id, wp } of propPlates) {
+        const el = propRefs.current[id];
+        if (!el) continue;
+        if (!valid) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        const pt = plateToScreen(camera, view, wp.x, wp.y);
+        const onScreen = Number.isFinite(pt.x) && Number.isFinite(pt.y) && pt.x >= -80 && pt.x <= view.w + 80 && pt.y >= -60 && pt.y <= view.h + 60;
+        if (!onScreen || (!zoomedIn && id !== nearId)) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        el.style.visibility = "visible";
+        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    };
+    place();
+    return store.subscribe((s, prev) => {
+      if (s.camera !== prev.camera || s.viewport !== prev.viewport) place();
+    });
+  }, [plate, store, nearId, vinylOn]);
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       {/* Live emerald glow toggle overlay right over Black Cat Antiques when lamp is switched! */}
-      {(() => {
-        const pt = toPlate(plate, 2905, 118);
-        const lp = plateToScreen(camera, view, pt.x, pt.y);
-        const r = Math.max(40, 145 * plate.pxPerCm * camera.zoom);
-        return (
-          <div
-            className="pointer-events-none absolute rounded-full transition-opacity duration-300"
-            style={{
-              left: lp.x - r,
-              top: lp.y - r,
-              width: r * 2,
-              height: r * 2,
-              opacity: lampOn ? 0.24 : 0,
-              background: "radial-gradient(circle, rgba(75,245,162,0.85) 0%, rgba(45,212,133,0.22) 48%, transparent 72%)",
-              mixBlendMode: "screen",
-            }}
-          />
-        );
-      })()}
+      <div
+        ref={lampRef}
+        className="pointer-events-none absolute top-0 left-0 rounded-full transition-opacity duration-300 will-change-transform"
+        style={{
+          visibility: "hidden",
+          opacity: lampOn ? 0.24 : 0,
+          background: "radial-gradient(circle, rgba(75,245,162,0.85) 0%, rgba(45,212,133,0.22) 48%, transparent 72%)",
+          mixBlendMode: "screen",
+        }}
+      />
 
       {/* Live spinning vinyl musical aura in Vinyl Lounge */}
-      {vinylOn && (() => {
-        const pt = toPlate(plate, 225, 145);
-        const vp = plateToScreen(camera, view, pt.x, pt.y);
-        return (
-          <div
-            className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 animate-bounce font-display text-xl text-[#FF7AA2] [text-shadow:0_2px_8px_rgba(255,82,136,0.9)]"
-            style={{ left: vp.x, top: vp.y - 26 }}
-          >
-            ♪ ♫
-          </div>
-        );
-      })()}
+      {vinylOn && (
+        <div
+          ref={vinylRef}
+          style={{ visibility: "hidden" }}
+          className="pointer-events-none absolute top-0 left-0 will-change-transform font-display text-xl text-[#FF7AA2] [text-shadow:0_2px_8px_rgba(255,82,136,0.9)]"
+        >
+          ♪ ♫
+        </div>
+      )}
 
       {/* Interactive world prop pills (always clickable, glow gold with [E] when within reach!) */}
       {INTERACTIVE_PROPS.map((prop) => {
-        const wp = toPlate(plate, prop.x, prop.z);
-        const pt = plateToScreen(camera, view, wp.x, wp.y);
-        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
-        if (pt.x < -80 || pt.x > view.w + 80 || pt.y < -60 || pt.y > view.h + 60) return null;
         const near = prop.id === nearId;
-        const zoomedIn = camera.zoom >= 0.22;
-        if (!zoomedIn && !near) return null;
         return (
           <button
             key={prop.id}
+            ref={(el) => {
+              propRefs.current[prop.id] = el;
+            }}
             type="button"
             onClick={() => onTrigger(prop)}
-            style={{ left: pt.x, top: pt.y }}
+            style={{ visibility: "hidden" }}
             className={cx(
-              "pointer-events-auto absolute -translate-x-1/2 -translate-y-full flex items-center gap-1.5 rounded-full border-2 border-ink px-2.5 py-1 text-xs font-extrabold shadow-pop-sm transition cursor-pointer",
+              "pointer-events-auto absolute top-0 left-0 will-change-transform flex items-center gap-1.5 rounded-full border-2 border-ink px-2.5 py-1 text-xs font-extrabold shadow-pop-sm cursor-pointer",
               near
-                ? "scale-105 bg-mustard text-ink animate-bounce"
-                : "bg-night/90 text-cream hover:scale-105 hover:bg-cream hover:text-ink",
+                ? "bg-mustard text-ink"
+                : "bg-night/90 text-cream hover:bg-cream hover:text-ink",
             )}
           >
             <span>{prop.icon}</span>
@@ -276,11 +281,74 @@ export function HarborStreetPreview() {
   const [moodIdx, setMoodIdx] = useState<Record<string, number>>({});
   const [audioOn, setAudioOn] = useState(true);
 
+  // Endless Harbor Crime Simulator state (new seeded mystery every Next Night!)
+  const [nightNumber, setNightNumber] = useState(1);
+  const night = useMemo(() => generateHarborNight(nightNumber), [nightNumber]);
+  const [foundIds, setFoundIds] = useState<Set<string>>(() => new Set());
+  const [interviewed, setInterviewed] = useState<Set<HarborSuspectId>>(() => new Set());
+  const [activeClue, setActiveClue] = useState<HarborClue | null>(null);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [confrontOpen, setConfrontOpen] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
+  const [solvedOpen, setSolvedOpen] = useState(false);
+  const [mistakes, setMistakes] = useState(0);
+  const [emotesUsed, setEmotesUsed] = useState(0);
+  const startedAt = useRef(Date.now());
+
   const ready = useStore(store, (s) => s.status.stage === "ready");
   const selected = useStore(store, (s) => s.selected);
-  const positions = useStore(store, (s) => s.positions);
-  const pos = positions[mine];
+  const rewinding = useStore(store, (s) => s.rewind.open);
+  const [nearClueId, setNearClueId] = useState<string | null>(null);
+  const [nearPropId, setNearPropId] = useState<string | null>(null);
+  const [nearLocal, setNearLocal] = useState<string | null>(null);
+  const myAtRef = useRef<{ x: number; z: number } | null>(null);
+  const lastAudioRoom = useRef<string | null>(null);
+  const climbHeldRef = useRef<1 | -1 | 0>(0);
   const reactTimer = useRef<number | null>(null);
+
+  const sightings = useMemo(
+    () => (replayOpen ? night.truthReplaySightings : activeRewindSightings(night, foundIds, interviewed)),
+    [replayOpen, night, foundIds, interviewed],
+  );
+
+  // Feed live Harbor sightings into the Phaser Rewind ghost engine!
+  useEffect(() => {
+    store.getState().setRewindMap({ rooms: HARBOR_REWIND_ROOMS, sightings });
+  }, [store, sightings]);
+
+  const openingShots = useMemo<CinematicShot[]>(
+    () => [
+      {
+        ms: 2900,
+        target: { kind: "whole" },
+        kicker: `11:40 PM · RAINY HARBOR OLD TOWN`,
+        title: `NIGHT #${night.nightNumber} · ${night.title}`,
+        caption: "Rain drums across the four buildings of Cozy Harbor. Another quiet night — until a crime shakes the street.",
+        sfx: "foghorn",
+      },
+      {
+        ms: 3400,
+        target: { kind: "room", id: night.targetRoom },
+        kicker: `CRIME SCENE · ${night.targetBuildingName.toUpperCase()}`,
+        caption: night.headline,
+        sfx: "cineHit",
+      },
+      {
+        ms: 2600,
+        target: { kind: "person", id: mine },
+        kicker: "YOUR SHIFT BEGINS",
+        caption: "Search for glowing clues, rewind the rainy street to spot alibi clashes, and crack the culprit's lies!",
+        voice: mine,
+        sfx: "found",
+        emote: { sticker: mine, icon: "🔍", label: "Let's go!" },
+      },
+    ],
+    [night, mine],
+  );
+
+  const anyModalOpen = Boolean(
+    activeGame || activeClue || boardOpen || confrontOpen || solvedOpen || replayOpen || cinematicOpen || rewinding,
+  );
 
   useEffect(() => {
     return () => {
@@ -331,43 +399,57 @@ export function HarborStreetPreview() {
     if (ready) store.getState().look({ kind: "person", id: mine });
   }, [mine, ready, demo, store]);
 
-  const myAt = useMemo(() => {
-    if (!plate) return null;
-    const base = plate.people.find((p) => p.id === mine);
-    return pos ?? (base ? { x: base.x, z: base.z } : null);
-  }, [plate, mine, pos]);
+  const nearClue = useMemo(() => (nearClueId ? night.clues.find((c) => c.id === nearClueId) ?? null : null), [nearClueId, night]);
+  const nearProp = useMemo(() => (nearPropId ? INTERACTIVE_PROPS.find((p) => p.id === nearPropId) ?? null : null), [nearPropId]);
 
-  const nearProp = useMemo(() => {
-    if (!myAt) return null;
-    return (
-      INTERACTIVE_PROPS.find((p) => Math.abs(p.x - myAt.x) < 92 && Math.abs(p.floorZ - myAt.z) < 40) ?? null
-    );
-  }, [myAt]);
-
-  const nearLocal = useMemo(() => {
-    if (!plate || !myAt) return null;
-    for (const locId of ["nora", "clara", "marco", "arthur"]) {
-      const base = plate.people.find((p) => p.id === locId);
-      const locAt = positions[locId] ?? (base ? { x: base.x, z: base.z } : null);
-      if (locAt && Math.abs(locAt.x - myAt.x) < 105 && Math.abs(locAt.z - myAt.z) < 40) return locId;
-    }
-    return null;
-  }, [plate, myAt, positions]);
-
-  // Dynamic indoor/outdoor rain & room-tone audio mix! Rain opens up in alleys/pier and muffles indoors.
+  // Lightweight position observer: ZERO React re-renders per frame while walking!
+  // Only updates React state or audio mix when a nearby target, stairs flag, or room actually changes.
   useEffect(() => {
-    if (!plate || !myAt) return;
-    const rid = roomAt(plate, myAt.x, myAt.z);
-    const outside = rid === "alley" || rid === "pier" || rid === "lane" || !rid;
-    const hum = rid === "halden_security" || rid === "halden_lab4" || rid === "studio" ? 0.55 : outside ? 0.08 : 0.22;
-    Ambience.set({ rain: outside ? 0.95 : 0.62, muffle: outside ? 0.08 : 0.78, hum });
-  }, [plate, myAt]);
+    if (!plate) return;
+    const baseMe = plate.people.find((p) => p.id === mine);
+    const localBases = ["nora", "clara", "marco", "arthur"].map((id) => ({ id, base: plate.people.find((p) => p.id === id) }));
+    const sync = (positions: Record<string, { x: number; z: number }>) => {
+      const curAt = positions[mine] ?? (baseMe ? { x: baseMe.x, z: baseMe.z } : null);
+      myAtRef.current = curAt;
+      if (!curAt) return;
 
-  // Check stairs availability
-  useEffect(() => {
-    if (!plate || !myAt) return;
-    setStairs({ up: Boolean(stairsFrom(plate, myAt, 1)), down: Boolean(stairsFrom(plate, myAt, -1)) });
-  }, [plate, myAt]);
+      const clue = night.clues.find((c) => Math.abs(c.x - curAt.x) < 92 && Math.abs(c.z - curAt.z) < 120)?.id ?? null;
+      setNearClueId((prev) => (prev === clue ? prev : clue));
+
+      const prop = INTERACTIVE_PROPS.find((p) => Math.abs(p.x - curAt.x) < 92 && Math.abs(p.floorZ - curAt.z) < 40)?.id ?? null;
+      setNearPropId((prev) => (prev === prop ? prev : prop));
+
+      let loc: string | null = null;
+      for (const { id, base } of localBases) {
+        const locAt = positions[id] ?? (base ? { x: base.x, z: base.z } : null);
+        if (locAt && Math.abs(locAt.x - curAt.x) < 105 && Math.abs(locAt.z - curAt.z) < 40) {
+          loc = id;
+          break;
+        }
+      }
+      setNearLocal((prev) => (prev === loc ? prev : loc));
+
+      const up = Boolean(stairsFrom(plate, curAt, 1));
+      const down = Boolean(stairsFrom(plate, curAt, -1));
+      setStairs((prev) => (prev.up === up && prev.down === down ? prev : { up, down }));
+
+      // If the player is holding W/S while walking onto stairs, start climbing automatically!
+      if (climbHeldRef.current === 1 && up) store.getState().requestClimb(1);
+      else if (climbHeldRef.current === -1 && down) store.getState().requestClimb(-1);
+
+      const rid = roomAt(plate, curAt.x, curAt.z) ?? "__outside__";
+      if (rid !== lastAudioRoom.current) {
+        lastAudioRoom.current = rid;
+        const outside = rid === "alley" || rid === "pier" || rid === "lane" || rid === "__outside__";
+        const hum = rid === "halden_security" || rid === "halden_lab4" || rid === "studio" ? 0.55 : outside ? 0.08 : 0.22;
+        Ambience.set({ rain: outside ? 0.95 : 0.62, muffle: outside ? 0.08 : 0.78, hum });
+      }
+    };
+    sync(store.getState().positions);
+    return store.subscribe((s, prev) => {
+      if (s.positions !== prev.positions) sync(s.positions);
+    });
+  }, [plate, mine, night, store]);
 
   const triggerProp = useCallback(
     (prop: InteractiveProp) => {
@@ -401,63 +483,167 @@ export function HarborStreetPreview() {
     [lampOn, vinylOn, mine, store],
   );
 
+  const inspectClue = useCallback(
+    (clue: HarborClue) => {
+      unlock();
+      const s = store.getState();
+      s.select(null);
+      setRemark(null);
+      const isNew = !foundIds.has(clue.id);
+      if (isNew) {
+        setFoundIds((prev) => new Set(prev).add(clue.id));
+        play("found");
+        s.addEmote({ by: "me", sticker: mine, icon: clue.icon, label: "Clue!", anim: "cheer", at: Date.now() });
+      } else {
+        play("tap");
+      }
+      setActiveClue(clue);
+    },
+    [foundIds, mine, store],
+  );
+
+  const openRewind = useCallback(() => {
+    unlock();
+    setRemark(null);
+    setActiveClue(null);
+    setBoardOpen(false);
+    const s = store.getState();
+    s.select(null);
+    s.openRewind(true);
+    s.dragRewind(night.crimeMinute, "me", false);
+    s.look({ kind: "whole" });
+    play("whoosh");
+  }, [store, night.crimeMinute]);
+
+  const closeRewind = useCallback(() => {
+    const s = store.getState();
+    s.openRewind(false);
+    s.look({ kind: "person", id: mine });
+  }, [store, mine]);
+
+  const startNextNight = useCallback(() => {
+    unlock();
+    const s = store.getState();
+    s.openRewind(false);
+    s.select(null);
+    for (const sid of ["marco", "arthur", "nora", "clara"]) s.setMood(sid, "idle");
+    setSolvedOpen(false);
+    setReplayOpen(false);
+    setConfrontOpen(false);
+    setBoardOpen(false);
+    setActiveClue(null);
+    setRemark(null);
+    setFoundIds(new Set());
+    setInterviewed(new Set());
+    setMistakes(0);
+    setEmotesUsed(0);
+    startedAt.current = Date.now();
+    setNightNumber((n) => n + 1);
+    setCinematicOpen(true);
+  }, [store]);
+
   const talkToLocal = useCallback(
     (locId: string) => {
       unlock();
       const next = ((moodIdx[locId] ?? 0) + 1) % MOOD_CYCLE.length;
       setMoodIdx((m) => ({ ...m, [locId]: next }));
-      const mood = MOOD_CYCLE[next];
       const s = store.getState();
       s.select(null);
+      const suspectId = locId as HarborSuspectId;
+      const stmt = night.statements[suspectId];
+      if (stmt) {
+        setInterviewed((prev) => new Set(prev).add(suspectId));
+        const mood: Mood = suspectId === night.culprit ? "nervous" : stmt.witnessTip ? "smug" : "idle";
+        s.setMood(locId, mood);
+        s.setTalking(locId, Date.now() + 2600);
+        s.addBurst({ sticker: locId, color: 0xf2b33d, at: Date.now() });
+        play(suspectId === night.culprit ? "emoteSus" : "emoteWave");
+        const fullLine = stmt.witnessTip ? `${stmt.alibiLine} — 👁 ${stmt.witnessTip}` : stmt.alibiLine;
+        setRemark({ name: `${HARBOR_SUSPECTS[suspectId].name} · Alibi logged`, line: fullLine, voice: locId });
+        return;
+      }
+      const mood = MOOD_CYCLE[next];
       s.setMood(locId, mood);
       s.addBurst({ sticker: locId, color: 0xf2b33d, at: Date.now() });
       play(mood === "shocked" ? "emoteGasp" : mood === "nervous" ? "emoteSus" : "emoteWave");
       const lines = LOCAL_LINES[locId] ?? ["..."];
       setRemark({ name: `${locId.toUpperCase()} · (${mood})`, line: lines[next % lines.length], voice: locId });
     },
-    [moodIdx, store],
+    [moodIdx, night, store],
   );
 
-  // Keyboard steering + E interaction
+  // Keep latest interaction targets in a ref so the keyboard effect NEVER tears down while walking!
+  const interactRef = useRef({ nearClue, nearProp, nearLocal, inspectClue, triggerProp, talkToLocal });
+  interactRef.current = { nearClue, nearProp, nearLocal, inspectClue, triggerProp, talkToLocal };
+
+  // Keyboard steering + E interaction (uses physical key codes so Shift+A/D release never sticks!)
   useEffect(() => {
-    if (!plate || activeGame || cinematicOpen) return;
+    if (!plate || anyModalOpen) {
+      store.getState().setSteer(0);
+      store.getState().setRun(false);
+      return;
+    }
+    const LEFT_CODES = new Set(["ArrowLeft", "KeyA"]);
+    const RIGHT_CODES = new Set(["ArrowRight", "KeyD"]);
+    const UP_CODES = new Set(["ArrowUp", "KeyW"]);
+    const DOWN_CODES = new Set(["ArrowDown", "KeyS"]);
     const held = new Set<string>();
+    let shiftDown = false;
     const syncDir = () => {
-      const l = [...held].some((k) => LEFT.has(k));
-      const r = [...held].some((k) => RIGHT.has(k));
-      store.getState().setSteer((r ? 1 : 0) - (l ? 1 : 0));
+      const l = [...held].some((c) => LEFT_CODES.has(c));
+      const r = [...held].some((c) => RIGHT_CODES.has(c));
+      const dir = (r ? 1 : 0) - (l ? 1 : 0);
+      store.getState().setSteer(dir);
+      store.getState().setRun(dir !== 0 && shiftDown);
     };
     const onDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
       if (e.key === "Shift") {
-        store.getState().setRun(true);
+        shiftDown = true;
+        syncDir();
         return;
       }
-      if (LEFT.has(e.key) || RIGHT.has(e.key)) {
-        held.add(e.key);
+      shiftDown = e.shiftKey;
+      if (LEFT_CODES.has(e.code) || RIGHT_CODES.has(e.code)) {
+        e.preventDefault();
+        held.add(e.code);
         setRemark(null);
         syncDir();
         return;
       }
-      if (UP.has(e.key)) {
+      if (UP_CODES.has(e.code)) {
+        e.preventDefault();
+        climbHeldRef.current = 1;
+        store.getState().setRun(shiftDown);
         store.getState().requestClimb(1);
         return;
       }
-      if (DOWN.has(e.key)) {
+      if (DOWN_CODES.has(e.code)) {
+        e.preventDefault();
+        climbHeldRef.current = -1;
+        store.getState().setRun(shiftDown);
         store.getState().requestClimb(-1);
         return;
       }
-      if (e.key === "e" || e.key === "E") {
-        if (nearProp) {
-          triggerProp(nearProp);
+      if (e.code === "KeyE" && !e.repeat) {
+        const cur = interactRef.current;
+        if (cur.nearClue) {
+          cur.inspectClue(cur.nearClue);
           return;
         }
-        if (nearLocal) {
-          talkToLocal(nearLocal);
+        if (cur.nearProp) {
+          cur.triggerProp(cur.nearProp);
           return;
         }
-        if (myAt) {
-          const nearLook = plate.looks.find((l) => Math.abs(l.x - myAt.x) < 95 && Math.abs(l.z - myAt.z) < 220);
+        if (cur.nearLocal) {
+          cur.talkToLocal(cur.nearLocal);
+          return;
+        }
+        const curAt = myAtRef.current;
+        if (curAt) {
+          const nearLook = plate.looks.find((l) => Math.abs(l.x - curAt.x) < 95 && Math.abs(l.z - curAt.z) < 220);
           if (nearLook) {
             play("tap");
             setRemark({ name: nearLook.name, line: nearLook.line });
@@ -470,11 +656,20 @@ export function HarborStreetPreview() {
       }
     };
     const onUp = (e: KeyboardEvent) => {
-      if (e.key === "Shift") store.getState().setRun(false);
-      if (held.delete(e.key)) syncDir();
+      if (e.key === "Shift") {
+        shiftDown = false;
+        syncDir();
+        return;
+      }
+      if (UP_CODES.has(e.code) && climbHeldRef.current === 1) climbHeldRef.current = 0;
+      if (DOWN_CODES.has(e.code) && climbHeldRef.current === -1) climbHeldRef.current = 0;
+      shiftDown = e.shiftKey;
+      if (held.delete(e.code)) syncDir();
     };
     const clearHeld = () => {
       held.clear();
+      shiftDown = false;
+      climbHeldRef.current = 0;
       store.getState().setSteer(0);
       store.getState().setRun(false);
     };
@@ -487,10 +682,11 @@ export function HarborStreetPreview() {
       window.removeEventListener("blur", clearHeld);
       clearHeld();
     };
-  }, [plate, activeGame, cinematicOpen, nearProp, nearLocal, myAt, triggerProp, talkToLocal, store]);
+  }, [plate, anyModalOpen, store]);
 
   const sendEmote = (preset: EmotePreset) => {
     unlock();
+    setEmotesUsed((n) => n + 1);
     const s = store.getState();
     s.addEmote({ by: "me", sticker: mine, icon: preset.icon, label: preset.label, anim: preset.anim, at: Date.now() });
     // Living Neighborhood Reaction: if you emote near a local, they emotionally AND physically react right back!
@@ -515,10 +711,11 @@ export function HarborStreetPreview() {
   };
 
   const pingHere = () => {
-    if (!plate || !myAt) return;
-    const rid = roomAt(plate, myAt.x, myAt.z);
+    const curAt = myAtRef.current;
+    if (!plate || !curAt) return;
+    const rid = roomAt(plate, curAt.x, curAt.z);
     const rname = plate.rooms.find((r) => r.id === rid)?.name;
-    store.getState().addPing({ by: "me", spot: null, x: myAt.x, z: myAt.z + 75, at: Date.now(), note: rname ? `Come to ${rname}!` : "Come here!" });
+    store.getState().addPing({ by: "me", spot: null, x: curAt.x, z: curAt.z + 75, at: Date.now(), note: rname ? `Come to ${rname}!` : "Come here!" });
   };
 
   const cast = useMemo(() => harborCast(mine), [mine]);
@@ -529,15 +726,28 @@ export function HarborStreetPreview() {
     <WorldContext.Provider value={store}>
       <div className="fixed inset-0 touch-none overflow-hidden bg-[#0c1226] text-cream select-none">
         <WorldCanvas key={demo} store={store} plate={plate} art={art} />
-        {!cinematicOpen && <WorldRoomTags plate={plate} />}
-        {!cinematicOpen && <WorldTags plate={plate} cast={cast} marks={{}} />}
-        {!cinematicOpen && <WorldPropMarkers plate={plate} store={store} nearId={nearProp?.id ?? null} lampOn={lampOn} vinylOn={vinylOn} onTrigger={triggerProp} />}
+        {!cinematicOpen && !replayOpen && <WorldRoomTags plate={plate} />}
+        {!cinematicOpen && !replayOpen && <WorldTags plate={plate} cast={cast} marks={{}} />}
+        {!cinematicOpen && !replayOpen && !rewinding && (
+          <WorldPropMarkers plate={plate} store={store} nearId={nearProp?.id ?? null} lampOn={lampOn} vinylOn={vinylOn} onTrigger={triggerProp} />
+        )}
+        {!cinematicOpen && !replayOpen && (
+          <HarborClueMarkers
+            plate={plate}
+            store={store}
+            night={night}
+            foundIds={foundIds}
+            nearClueId={nearClue?.id ?? null}
+            onInspectClue={inspectClue}
+          />
+        )}
+        <HarborGhostTags plate={plate} store={store} />
         <WorldPings plate={plate} view={null} />
         <WorldEmoteBubbles plate={plate} view={null} stickers={{}} />
-        {!cinematicOpen && <WorldRoomBanner plate={plate} mine={mine} />}
+        {!cinematicOpen && !replayOpen && !rewinding && <WorldRoomBanner plate={plate} mine={mine} />}
 
-        {/* Top Bar: LIVE DEMO 1 vs DEMO 2 SWITCHER + Buildings + Detectives */}
-        {!cinematicOpen && <header className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
+        {/* Top Bar: LIVE DEMO 1 vs DEMO 2 SWITCHER + Buildings (with Crime Scene badge!) + Detectives */}
+        {!cinematicOpen && !replayOpen && <header className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
           <div className="flex flex-col items-start gap-2">
             <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border-[3px] border-ink bg-night/95 px-2.5 py-1.5 shadow-pop-sm">
               {/* Big Clear Demo 1 / Demo 2 Toggle! */}
@@ -565,24 +775,50 @@ export function HarborStreetPreview() {
               </div>
 
               <div className="ml-1 flex flex-wrap items-center gap-1">
-                {BUILDINGS.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => {
-                      unlock();
-                      setRemark(null);
-                      store.getState().select(null);
-                      store.getState().look({ kind: "room", id: b.id });
-                    }}
-                    className={cx("rounded-full border-2 border-ink px-2.5 py-0.5 text-xs font-extrabold shadow-pop-sm transition hover:-translate-y-0.5 cursor-pointer", b.tone)}
-                  >
-                    {b.label}
-                  </button>
-                ))}
+                {BUILDINGS.map((b) => {
+                  const isCrimeScene = b.building === night.targetBuilding;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => {
+                        unlock();
+                        setRemark(null);
+                        store.getState().select(null);
+                        store.getState().look({ kind: "room", id: isCrimeScene ? night.targetRoom : b.id });
+                      }}
+                      className={cx(
+                        "relative inline-flex items-center gap-1 rounded-full border-2 border-ink px-2.5 py-0.5 text-xs font-extrabold shadow-pop-sm transition hover:-translate-y-0.5 cursor-pointer",
+                        b.tone,
+                      )}
+                      title={isCrimeScene ? `Crime scene tonight: ${night.title}` : `Jump to ${b.label}`}
+                    >
+                      {isCrimeScene && <span className="size-2 animate-ping rounded-full bg-coral" aria-hidden="true" />}
+                      <span>{b.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <WorldMinimap plate={plate} picture={art.plateMap} mine={mine} />
+            <div className="flex items-start gap-2">
+              <WorldMinimap plate={plate} picture={art.plateMap} mine={mine} />
+              <button
+                type="button"
+                onClick={() => {
+                  unlock();
+                  setBoardOpen(true);
+                }}
+                className="pointer-events-auto flex items-center gap-2 rounded-2xl border-[2.5px] border-ink bg-night/95 px-3 py-1.5 text-left text-cream shadow-pop-sm transition hover:bg-[#1e294a] cursor-pointer"
+              >
+                <span className="text-lg leading-none">{night.missingIcon}</span>
+                <div>
+                  <p className="text-[10px] font-black tracking-wider text-mustard uppercase">
+                    Night #{night.nightNumber} · {foundIds.size}/{night.clues.length} Clues
+                  </p>
+                  <p className="max-w-[12rem] truncate font-display text-xs leading-tight text-cream">{night.title}</p>
+                </div>
+              </button>
+            </div>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border-[3px] border-ink bg-night/92 px-2.5 py-1.5 shadow-pop-sm">
@@ -604,7 +840,7 @@ export function HarborStreetPreview() {
         </header>}
 
         {/* Floating Context Action Prompts (Stairs OR Talk to Local!) */}
-        {!cinematicOpen && !activeGame && (stairs.up || stairs.down || (nearLocal && !nearProp)) && (
+        {!anyModalOpen && (stairs.up || stairs.down || (nearLocal && !nearProp && !nearClue)) && (
           <div className="pointer-events-auto fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2">
             {stairs.up && (
               <button
@@ -636,7 +872,7 @@ export function HarborStreetPreview() {
           </div>
         )}
 
-        {remark && !cinematicOpen && (
+        {remark && !anyModalOpen && (
           <button
             type="button"
             onClick={() => setRemark(null)}
@@ -647,7 +883,7 @@ export function HarborStreetPreview() {
           </button>
         )}
 
-        {member && !cinematicOpen && !activeGame && (
+        {member && !anyModalOpen && (
           <div className="pointer-events-auto fixed bottom-20 left-1/2 z-30 w-[min(24rem,90vw)] -translate-x-1/2 animate-pop-in rounded-3xl border-[3px] border-ink bg-cream p-4 pr-10 text-ink shadow-card">
             <h2 className="font-display text-2xl leading-tight">{member.name}</h2>
             <p className="text-xs font-extrabold text-ink/65">{member.line}</p>
@@ -677,10 +913,14 @@ export function HarborStreetPreview() {
             title="Night Watch · CCTV"
             place="Halden Innovation · Security"
             help="lightbulb"
-            helpText={() => "Revealed a suspect sighting!"}
+            helpText={() => "Unlocked tonight's Harbor CCTV sighting!"}
             backdrop="bg-[#182438]"
             prompt="Tap each alert on the monitors"
-            onFinish={async (_stars: Stars) => true}
+            onFinish={async (_stars: Stars) => {
+              const cctvClue = night.clues.find((c) => c.kind === "cctv");
+              if (cctvClue) setFoundIds((prev) => new Set(prev).add(cctvClue.id));
+              return true;
+            }}
             onClose={() => setActiveGame(null)}
           >
             {(done) => <WatchMonitors onDone={done} />}
@@ -715,11 +955,80 @@ export function HarborStreetPreview() {
           </SideJobFrame>
         )}
 
-        {/* Live In-Engine Phaser Opening Cinematic (zero video files!) */}
+        {/* Endless Mystery Modals: Clue Card, Case Board, Rewind Deck, Confrontation, Truth Replay & Solved! */}
+        {activeClue && (
+          <HarborCluePopup clue={activeClue} onClose={() => setActiveClue(null)} onOpenRewind={openRewind} />
+        )}
+        {boardOpen && (
+          <HarborCaseBoard
+            night={night}
+            foundIds={foundIds}
+            interviewed={interviewed}
+            onClose={() => setBoardOpen(false)}
+            onJumpRoom={(roomId) => store.getState().look({ kind: "room", id: roomId })}
+            onOpenRewind={openRewind}
+            onOpenSolve={() => setConfrontOpen(true)}
+          />
+        )}
+        {rewinding && !replayOpen && (
+          <HarborRewindDeck store={store} night={night} sightingCount={sightings.length} onClose={closeRewind} />
+        )}
+        {confrontOpen && (
+          <HarborConfrontationModal
+            night={night}
+            foundIds={foundIds}
+            onClose={() => setConfrontOpen(false)}
+            onSuspectMood={(sid, mood) => {
+              store.getState().setMood(sid, mood);
+              if (mood === "shocked" || mood === "cracked") {
+                store.getState().addEmote({ by: sid, sticker: sid, icon: mood === "cracked" ? "💥" : "😱", label: mood === "cracked" ? "Busted!" : "Wait—!", anim: "gasp", at: Date.now() });
+              }
+            }}
+            onMistake={() => setMistakes((m) => m + 1)}
+            onSolved={() => {
+              setConfrontOpen(false);
+              setReplayOpen(true);
+            }}
+          />
+        )}
+        {replayOpen && (
+          <HarborTruthReplay
+            store={store}
+            night={night}
+            onDone={() => {
+              store.getState().openRewind(false);
+              setReplayOpen(false);
+              setSolvedOpen(true);
+              play("emoteHappy");
+            }}
+          />
+        )}
+        {solvedOpen && (
+          <HarborSolvedModal
+            night={night}
+            stats={{
+              cluesFound: foundIds.size,
+              mistakes,
+              emotesUsed,
+              seconds: Math.round((Date.now() - startedAt.current) / 1000),
+            }}
+            onReplayTruth={() => {
+              setSolvedOpen(false);
+              setReplayOpen(true);
+            }}
+            onNextNight={startNextNight}
+            onKeepExploring={() => {
+              setSolvedOpen(false);
+              store.getState().look({ kind: "person", id: mine });
+            }}
+          />
+        )}
+
+        {/* Live In-Engine Phaser Opening Cinematic (dynamically adapts to tonight's crime!) */}
         {cinematicOpen && (
           <WorldCinematic
             store={store}
-            shots={HARBOR_OPENING_SHOTS}
+            shots={openingShots}
             onDone={() => {
               setCinematicOpen(false);
               store.getState().look({ kind: "person", id: mine });
@@ -727,12 +1036,43 @@ export function HarborStreetPreview() {
           />
         )}
 
-        {/* Bottom Dock: Camera + Emotes + Cinematic + Sound + Touch Walk + Controls Legend */}
-        {!cinematicOpen && <footer className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-wrap items-end justify-between gap-2 px-3">
-          <div className="pointer-events-auto ml-11 flex items-center gap-2 sm:ml-12">
+        {/* Bottom Dock: Camera + Emotes + Mystery Controls + Cinematic + Sound + Touch Walk */}
+        {!cinematicOpen && !replayOpen && !rewinding && <footer className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-wrap items-end justify-between gap-2 px-3">
+          <div className="pointer-events-auto ml-11 flex flex-wrap items-center gap-2 sm:ml-12">
             <IconButton icon="building" label="Whole 4-building street" onClick={() => store.getState().look({ kind: "whole" })} />
             <IconButton icon="target" label="Follow me" onClick={() => store.getState().look({ kind: "person", id: mine })} />
-            <WorldEmoteControls onEmote={sendEmote} onPingHere={pingHere} disabled={cinematicOpen || Boolean(activeGame)} />
+            <WorldEmoteControls onEmote={sendEmote} onPingHere={pingHere} disabled={anyModalOpen} />
+            <button
+              type="button"
+              onClick={() => {
+                unlock();
+                setBoardOpen(true);
+              }}
+              className={cx(roundButton, "w-auto bg-cream px-3 text-xs font-black text-ink hover:bg-mustard")}
+              title="Open Case Board & Clues"
+            >
+              📋 Clues {foundIds.size}/{night.clues.length}
+            </button>
+            <button
+              type="button"
+              onClick={openRewind}
+              className={cx(roundButton, "w-auto bg-[#8fe3ff] px-3 text-xs font-black text-ink hover:bg-mustard")}
+              title="Rewind tonight's street timeline"
+            >
+              ⏪ Rewind
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                unlock();
+                setRemark(null);
+                setConfrontOpen(true);
+              }}
+              className={cx(roundButton, "w-auto bg-mustard px-3 text-xs font-black text-ink hover:brightness-105")}
+              title="Accuse & confront the culprit"
+            >
+              ⚖️ Solve
+            </button>
             <button
               type="button"
               onClick={() => {

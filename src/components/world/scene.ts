@@ -26,14 +26,17 @@ import {
   type Viewport,
   type ZoomRange,
 } from "@/lib/world/camera";
-import { drawOrder, FEET, lightAt, outlineBox, personAt, spriteOf, toPlate, type Spot } from "@/lib/world/geometry";
+import { drawOrder, FEET, lightAt, outlineBox, personAt, roomAt, spriteOf, toPlate, type Spot } from "@/lib/world/geometry";
 import { floorSpan, stairsFrom } from "@/lib/world/steer";
 import { Gestures, type GestureEvent } from "@/lib/world/gestures";
 import type { WorldPerson, WorldPlate } from "@/lib/world/plates";
-import { animForEmote, emoteMotion, idleMotion, isBlinking, stairMotion, talkMotion, type EmoteAnim } from "@/lib/world/anim";
-import { frameOf, hasPose, poseAt, RUN_CM_PER_S, SHEET_GAP, TILE, WALK_CM_PER_S, type Pose } from "@/lib/world/sprites";
+import { animForEmote, type EmoteAnim } from "@/lib/world/anim";
+import { locomotionFor, type CharacterView } from "@/lib/world/characterView";
+import { frameOf, RUN_CM_PER_S, SHEET_GAP, TILE, WALK_CM_PER_S } from "@/lib/world/sprites";
 import type { CameraTarget, WorldStore } from "@/lib/world/store";
 import { Ambience } from "./ambience";
+import { createWorldLayers, FacadeRevealController, type WorldRenderLayers } from "./layers";
+import { createSpriteCharacterView, type CharacterViewFactory } from "./SpriteCharacterView";
 import { ghostsAt, type Ghost } from "@/lib/world/rewind";
 
 /** Where the case's pictures are served from (see assets.ts). */
@@ -46,6 +49,8 @@ export type WorldOptions = {
   art: WorldArt;
   /** The highest pixel density to draw at. Dense phones draw at 2x: the plate holds 2 px per cm, so more only costs speed. */
   maxDpr: number;
+  /** Swappable character renderer factory (defaults to `createSpriteCharacterView`; future Spine rigs pass `createSpineCharacterView`). */
+  createCharacterView?: CharacterViewFactory;
 };
 
 /** Below this many canvas pixels per plate pixel the small, mipmapped copy of the plate is drawn instead; the two cross-fade. */
@@ -55,37 +60,19 @@ const MAP_TO = 0.6;
 const TAP_SLACK = 14;
 /** Mouse wheel zoom speed. */
 const WHEEL = 0.0015;
-/** A selected person grows by this much. */
-const SELECTED_GROWTH = 0.06;
-/**
- * A contact shadow: two ellipses, a wide faint one and a small dark one inside it, which reads as a soft shadow.
- * Widths are a share of the sprite's tile; SHADOW_FLAT is height over width.
- */
-const SHADOW_WIDTH = 0.8;
-const SHADOW_CORE = 0.6;
-const SHADOW_FLAT = 0.17;
-const SHADOW_ALPHA = { rim: 0.3, core: 0.45 };
-const SHADOW_COLOUR = 0x06040e;
 /** The rewind's blue-grey over the painted building. */
 const REWIND_TINT = 0x6a7aae;
-/** How quickly someone's colour follows the room light they walk into, in ms. */
-const TINT_MS = 260;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
- * Someone in the building. `height` is the sprite's height in plate px before breathing and growing, so following
- * them doesn't wobble. `at` is where their feet are in world cm; `target` the x they're walking to, if any.
+ * Simulation state for someone in the building. All rendering (sprites, shadows, squash/stretch,
+ * emote choreography, or future Spine 2D skeletons) lives behind `view: CharacterView`.
  */
 type Person = {
   id: string;
   def: WorldPerson;
-  image: Phaser.GameObjects.Image;
-  shadow: { rim: Phaser.GameObjects.Ellipse; core: Phaser.GameObjects.Ellipse };
-  scale: number;
-  height: number;
-  phase: number;
-  grow: number;
+  view: CharacterView;
   at: Spot;
   target: number | null;
   /** The rest of a walk that leaves the floor (the stairs), point by point, when taking one. */
@@ -93,27 +80,16 @@ type Person = {
   walkingSince: number | null;
   running: boolean;
   facing: 1 | -1;
-  pose: Pose | null;
+  /** Direction of an active stair climb (+1 up, -1 down, 0 flat). */
+  stairDir: 1 | -1 | 0;
+  /** Smooth horizontal velocity (cm/s) for crisp acceleration & braking under keyboard steering. */
+  vx: number;
   /** When they next glance the other way while standing (scene time, ms). */
   glanceAt: number;
-  /** When a startled hop began (a mood turning shocked, cracked or nervous), or null. */
-  hopFrom: number | null;
-  lastMood: string | null;
   /** Next time an idle suspect gently paces to another spot inside their own room (ms). */
   paceAt: number;
   /** Last time a footstep dust puff spawned while walking/sprinting (ms). */
   lastPuffAt: number;
-  /** Elastic spring squash/stretch (+ stretches tall, - squashes wide). */
-  squash: number;
-  squashVel: number;
-  wasWalking: boolean;
-  prevRunning: boolean;
-  lastFacing: 1 | -1;
-  /** Direction of an active stair climb (+1 up, -1 down, 0 flat). */
-  stairDir: 1 | -1 | 0;
-  /** Active choreographed emote movement, or null when idle/walking. */
-  emoteAnim: { anim: EmoteAnim; from: number } | null;
-  tint: [number, number, number];
 };
 
 type DustPuff = { x: number; y: number; vx: number; vy: number; r: number; age: number; life: number; color: number; gravity?: number };
@@ -134,6 +110,9 @@ class BuildingScene extends Phaser.Scene {
   private following: string | null = null;
   /** A pinch happened since the fingers last all came up. */
   private pinched = false;
+  /** Strict Phaser 4 back-to-front render bands (ready for Spine rigs, cutaway facades, and Filters). */
+  private layers: WorldRenderLayers | null = null;
+  private readonly facades = new FacadeRevealController();
   /** The plate's tiles, left to right; empty until the scene is made. */
   private plateImages: Phaser.GameObjects.Image[] = [];
   private mapImage: Phaser.GameObjects.Image | null = null;
@@ -191,69 +170,64 @@ class BuildingScene extends Phaser.Scene {
     const webgl = renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer;
     this.mapOnly = webgl && renderer.getMaxTextureSize() < Math.max(...plate.tiles.map((t) => t.w), plate.size.h);
 
-    // Back to front: the zoomed-out copy, the plate, a glow under whoever is selected, the people
-    // behind furniture, the furniture cut out of the plate, then everyone else.
+    // Build strict Phaser 4 back-to-front render bands:
+    // backdrop -> interiors -> ambience -> markers -> charactersBack -> occluders -> charactersFront -> ghosts -> facades -> fx
+    const layers = createWorldLayers(this);
+    this.layers = layers;
+
     this.mapImage = this.add.image(0, 0, "plate-map").setOrigin(0).setDisplaySize(plate.size.w, plate.size.h);
     this.plateImages = plate.tiles.map((t, i) => this.add.image(t.x, 0, `plate-${i}`).setOrigin(0).setVisible(!this.mapOnly));
-    // Rain, flickers, steam, LEDs, clocks and clouds, over the plate and under the people.
+    layers.interiors.add([this.mapImage, ...this.plateImages]);
+
     const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    this.ambience = new Ambience(this, plate, Boolean(reduced));
+    this.ambience = new Ambience(this, plate, Boolean(reduced), layers.ambience);
+
     this.glow = this.add.ellipse(0, 0, 10, 10, 0xffe6a7, 0.32).setVisible(false);
     this.mineRing = this.add.ellipse(0, 0, 10, 10, 0xf2b33d, 0.22).setStrokeStyle(5, 0xf2b33d, 0.95).setVisible(false);
-    let furnished = false;
-    const furnish = () => {
-      furnished = true;
-      for (const o of plate.occluders) {
-        const box = outlineBox(plate, o.outline);
-        this.occluderImages.push(this.add.image(box.x, box.y, `occluder-${o.id}`).setOrigin(0).setDisplaySize(box.w, box.h));
-      }
-    };
+    layers.markers.add([this.glow, this.mineRing]);
+
+    for (const o of plate.occluders) {
+      const box = outlineBox(plate, o.outline);
+      const img = this.add.image(box.x, box.y, `occluder-${o.id}`).setOrigin(0).setDisplaySize(box.w, box.h);
+      this.occluderImages.push(img);
+      layers.occluders.add(img);
+    }
+
+    const createView = this.options.createCharacterView ?? createSpriteCharacterView;
     const savedPos = store.getState().positions;
     for (const person of drawOrder(plate)) {
-      if (!person.behind && !furnished) furnish();
       const startAt = savedPos[person.id] ?? { x: person.x, z: person.z };
-      const sprite = spriteOf(plate, person, startAt);
-      // Each person's shadow goes just before them, so furniture covers both alike.
-      // Made 100 px wide, then scaled each frame: re-shaping an ellipse rebuilds its outline, scaling doesn't.
-      const shadow = {
-        rim: this.add.ellipse(sprite.feet.x, sprite.feet.y, 100, 100 * SHADOW_FLAT, SHADOW_COLOUR, SHADOW_ALPHA.rim),
-        core: this.add.ellipse(sprite.feet.x, sprite.feet.y, 100 * SHADOW_CORE, 100 * SHADOW_CORE * SHADOW_FLAT, SHADOW_COLOUR, SHADOW_ALPHA.core),
-      };
-      const image = this.add.image(sprite.feet.x, sprite.feet.y, "cast-0", 0).setOrigin(0.5, FEET).setScale(sprite.scale);
       const light = rgb(lightAt(plate, startAt.x, startAt.z));
+      const charLayer = person.behind ? layers.charactersBack : layers.charactersFront;
+      const view = createView({
+        scene: this,
+        layer: charLayer,
+        plate,
+        person,
+        startAt,
+        initialLight: light,
+        reduceMotion: this.reduceMotion,
+      });
       this.people.push({
         id: person.id,
         def: person,
-        image,
-        shadow,
-        scale: sprite.scale,
-        height: sprite.box.h,
-        phase: person.delay * 1000,
-        grow: 1,
+        view,
         at: startAt,
         target: null,
         route: null,
-        glanceAt: 4000 + Math.random() * 6000,
-        hopFrom: null,
-        lastMood: null,
-        paceAt: 5000 + Math.random() * 7000,
-        lastPuffAt: 0,
-        squash: 0,
-        squashVel: 0,
-        wasWalking: false,
-        prevRunning: false,
-        lastFacing: 1,
-        stairDir: 0,
-        emoteAnim: null,
         walkingSince: null,
         running: false,
         facing: 1,
-        pose: null,
-        tint: light,
+        stairDir: 0,
+        vx: 0,
+        glanceAt: 4000 + Math.random() * 6000,
+        paceAt: 5000 + Math.random() * 7000,
+        lastPuffAt: 0,
       });
     }
-    if (!furnished) furnish();
-    this.fxLayer = this.add.graphics().setDepth(999);
+
+    this.fxLayer = this.add.graphics();
+    layers.fx.add(this.fxLayer);
 
     this.measure();
     this.cam = wholeBuilding(this.view, plate);
@@ -273,26 +247,44 @@ class BuildingScene extends Phaser.Scene {
   update(time: number) {
     const { store, plate } = this.options;
     const state = store.getState();
-    // Phaser's own delta is smoothed; the frame meter wants the real one.
-    const dt = Math.min(this.game.loop.rawDelta, 100);
+    // Phaser's own delta is smoothed; cap at 50 ms so tab switches or frame hiccups never teleport characters.
+    const dt = Math.min(this.game.loop.rawDelta, 50);
 
+    // 1. Simulate movement & character animations FIRST so the camera tracks this exact frame (zero 1-frame lag!).
+    this.updateRewind(state);
+    if (!this.rewinding) this.ambience?.update(time, dt);
+    if (this.rewinding) {
+      this.ghostSprites.forEach((g, i) => {
+        if (!g.image.visible) return;
+        const wobble = this.reduceMotion ? 1 : 0.86 + 0.14 * Math.sin(time / 70 + i * 1.7) * Math.sin(time / 330 + i);
+        g.image.setAlpha((g.image.getData("alpha") ?? 0.9) * wobble);
+        g.glow.setAlpha((g.glow.getData("alpha") ?? 0.2) * wobble);
+      });
+    }
+    const walk = state.takeWalk();
+    if (walk) this.walkTo(walk.id, walk.x, time);
+    this.steerMe(state, time, dt);
+    for (const move of state.takeRemote()) this.remoteMove(move, time);
+    this.animatePeople(time, dt, state);
+    this.facades.update(dt, this.reduceMotion);
+    this.updateEffects(time, dt, state);
+
+    // 2. Update camera AFTER movement using the fresh frame positions.
     const target = state.takeRequest();
     if (target) {
       this.follow(target.kind === "person" ? target.id : null);
-      this.goal = this.cameraFor(target);
+      this.goal = this.cameraFor(target, dt);
       this.fling = { vx: 0, vy: 0 };
     }
     if (this.gestures.active === 0) {
-      // Keep whoever we follow in the middle, wherever they go.
-      if (this.following) this.goal = this.followCamera(this.following) ?? this.goal;
+      if (this.following) this.goal = this.followCamera(this.following, dt) ?? this.goal;
       if (this.goal) {
-        this.cam = easeCamera(this.cam, this.goal, dt);
+        this.cam = easeCamera(this.cam, this.goal, dt, this.following ? 75 : 110);
         if (this.cam === this.goal) this.goal = null;
       } else if (this.fling.vx || this.fling.vy) {
         const step = glide(this.fling.vx, this.fling.vy, dt);
         const moved = panBy(this.cam, step.dx, step.dy);
         this.cam = clampCamera(moved, this.view, plate, this.range);
-        // Stop at an edge instead of pushing against it.
         this.fling = { vx: this.cam.x === moved.x ? step.vx : 0, vy: this.cam.y === moved.y ? step.vy : 0 };
       }
     }
@@ -309,46 +301,25 @@ class BuildingScene extends Phaser.Scene {
       this.mapImage.setVisible(sharp < 1);
     }
 
-    this.updateRewind(state);
-    if (!this.rewinding) this.ambience?.update(time, dt);
-    // Ghosts flicker a little, like a worn tape (steady with reduced motion).
-    if (this.rewinding) {
-      this.ghostSprites.forEach((g, i) => {
-        if (!g.image.visible) return;
-        const wobble = this.reduceMotion ? 1 : 0.86 + 0.14 * Math.sin(time / 70 + i * 1.7) * Math.sin(time / 330 + i);
-        g.image.setAlpha((g.image.getData("alpha") ?? 0.9) * wobble);
-        g.glow.setAlpha((g.glow.getData("alpha") ?? 0.2) * wobble);
-      });
-    }
-    const walk = state.takeWalk();
-    if (walk) this.walkTo(walk.id, walk.x, time);
-    this.steerMe(state, time, dt);
-    for (const move of state.takeRemote()) this.remoteMove(move, time);
-    this.animatePeople(time, dt, state);
-    this.updateEffects(time, dt, state);
     state.setCamera(this.cam);
     this.countFrame(time, dt);
   }
 
   /**
-   * Everyone, every frame: walkers move along their floor with their walk playing and face the way they go; those
-   * standing breathe a little, out of step, in their mood. Each takes on the colour of the room's light, has a soft
-   * shadow at their feet, and whoever is selected grows and stands in a pool of light.
+   * Simulates each person's world movement and drives their `CharacterView` adapter with semantic
+   * commands (`setLocomotion`, `setMood`, `setFacing`, `setTalking`, `playEmote`, etc.).
    */
-  /** Whose detective has been brought to the front of the people, so the right one stays there. */
+  /** Whose detective has been brought to the front of `charactersFront`, so the right one stays there. */
   private frontMost: string | null = null;
 
   private animatePeople(time: number, dt: number, state: ReturnType<WorldStore["getState"]>) {
-    // Your own detective is always drawn in front of the other people (furniture still goes in front of everyone).
+    // Your own detective is always drawn above sibling detectives inside `charactersFront` (furniture stays in `occluders`).
     if (state.me && state.me !== this.frontMost) {
       const mine = this.people.find((p) => p.id === state.me);
-      const last = this.people.reduce<Person | null>((top, p) => (!top || this.children.getIndex(p.image) > this.children.getIndex(top.image) ? p : top), null);
-      if (mine && last && mine !== last) this.children.moveAbove(mine.image, last.image);
+      mine?.view.bringToFront();
       this.frontMost = state.me;
     }
     const { plate } = this.options;
-    const ease = 1 - Math.exp(-dt / 90);
-    const tintEase = 1 - Math.exp(-dt / TINT_MS);
     const mePerson = state.me ? this.people.find((q) => q.id === state.me) : undefined;
     const nowWall = Date.now();
 
@@ -360,7 +331,7 @@ class BuildingScene extends Phaser.Scene {
       const who = this.people.find((q) => q.id === e.sticker);
       if (!who) continue;
       const anim = e.anim ?? animForEmote(e.icon, e.label);
-      who.emoteAnim = { anim, from: time };
+      who.view.playEmote(anim, time);
       if (!this.reduceMotion && !this.rewinding) this.spawnEmoteFx(who, anim);
     }
     if (this.seenEmotes.size > 40) {
@@ -370,11 +341,12 @@ class BuildingScene extends Phaser.Scene {
 
     let lit: Person | null = null;
     let moved = false;
+    const openRooms: string[] = [];
     for (const p of this.people) {
       // Natural idle room pacing for suspects (never leaves their room, stops & turns to face you when you walk up!).
       if (!p.def.detective && !p.def.behind && !this.rewinding && !this.reduceMotion) {
         const nearMe = mePerson && Math.abs(mePerson.at.z - p.at.z) < 40 && Math.abs(mePerson.at.x - p.at.x) < 115;
-        const busyNpc = p.id === state.selected || (state.talking[p.id] ?? 0) > Date.now();
+        const busyNpc = p.id === state.selected || (state.talking[p.id] ?? 0) > nowWall;
         if (nearMe || busyNpc) {
           if (p.target !== null) {
             p.target = null;
@@ -416,94 +388,49 @@ class BuildingScene extends Phaser.Scene {
         }
         moved = true;
       }
-      const mood = state.moods[p.id] ?? p.def.mood ?? "idle";
+
       const isWalking = p.walkingSince !== null;
-      const isTalking = (state.talking[p.id] ?? 0) > nowWall;
       const inRain = p.at.z <= 25 && plate.ambience.rain.some((r) => p.at.x >= r.x0 && p.at.x <= r.x1);
-
-      // Moving immediately yields control back from standing emotes so walking stays snappy!
-      if (isWalking && p.emoteAnim) p.emoteAnim = null;
-
-      // Evaluate active emote choreography (if any)
-      const activeEmote = p.emoteAnim ? emoteMotion(p.emoteAnim.anim, time - p.emoteAnim.from, p.facing) : null;
-      if (p.emoteAnim && !activeEmote) p.emoteAnim = null;
-
-      // Evaluate talking cadence & natural blinking hook (plugs into future drawn poses automatically!)
-      const talk = isTalking ? talkMotion(time, p.phase) : null;
-      let wantPose: Pose = poseAt(mood, isWalking ? time - p.walkingSince! : null, p.running);
-      if (!isWalking) {
-        if (activeEmote?.pose && hasPose(p.id, activeEmote.pose, plate.caseId)) {
-          wantPose = activeEmote.pose;
-        } else if (talk?.mouthOpen && hasPose(p.id, "talk", plate.caseId)) {
-          wantPose = "talk";
-        } else if (!activeEmote && mood !== "shocked" && isBlinking(time, p.phase) && hasPose(p.id, "blink", plate.caseId)) {
-          wantPose = "blink";
-        }
-      }
-      if (wantPose !== p.pose) {
-        const frame = frameOf(p.id, wantPose, plate.caseId);
-        if (frame) p.image.setTexture(`cast-${frame.sheet}`, frame.frame);
-        p.pose = wantPose;
-      }
-
       const feet = toPlate(plate, p.at.x, p.at.z);
-      const want = p.id === state.selected ? 1 + SELECTED_GROWTH : 1;
-      p.grow += (want - p.grow) * ease;
-      // Elastic spring impulses on start, stop (with sprint-skid puff!), or snappy turn-around!
-      if (isWalking !== p.wasWalking) {
-        p.squashVel += isWalking ? 1.55 : p.prevRunning ? -2.4 : -1.85;
-        if (!isWalking && p.prevRunning && !this.reduceMotion && !this.rewinding && this.dust.length < 44) {
-          for (let k = 0; k < 3; k++) {
-            this.dust.push({
-              x: feet.x + p.facing * (8 + Math.random() * 12),
-              y: feet.y - 3 - Math.random() * 5,
-              vx: p.facing * (35 + Math.random() * 45),
-              vy: -(24 + Math.random() * 36),
-              r: (inRain ? 3.2 : 4.8) + Math.random() * 2,
-              age: 0,
-              life: 0.34,
-              color: inRain ? 0xa4dcff : 0xffe4a8,
-              gravity: inRain ? 320 : undefined,
-            });
-          }
+
+      // Occasional idle glancing for non-active standing characters.
+      if (!isWalking && !p.view.isPlayingEmote() && p.id !== state.me && p.target === null && !p.route && time > p.glanceAt) {
+        p.facing = p.facing === 1 ? -1 : 1;
+        p.glanceAt = time + 3500 + Math.random() * 7000;
+      }
+
+      // Issue semantic commands to the decoupled CharacterView (works identically for sprites or Spine rigs!).
+      const locomotion = locomotionFor(isWalking, p.running, p.route ? p.stairDir : 0);
+      p.view.setLocomotion(locomotion, p.walkingSince);
+      p.view.setFacing(p.facing);
+      p.view.setMood(state.moods[p.id] ?? p.def.mood ?? "idle");
+      p.view.setTalking((state.talking[p.id] ?? 0) > nowWall);
+      p.view.setSelected(p.id === state.selected);
+      p.view.setInRain(inRain);
+      p.view.setFloorPosition(feet.x, feet.y);
+      p.view.setRoomLight(rgb(lightAt(plate, p.at.x, p.at.z)));
+      p.view.setAlpha(this.rewinding ? 0 : 1);
+      p.view.update(time, dt);
+
+      // Sprint-brake puff when stopping from a run.
+      if (p.view.consumeSprintBrake() && !this.reduceMotion && !this.rewinding && this.dust.length < 44) {
+        for (let k = 0; k < 3; k++) {
+          this.dust.push({
+            x: feet.x + p.facing * (8 + Math.random() * 12),
+            y: feet.y - 3 - Math.random() * 5,
+            vx: p.facing * (35 + Math.random() * 45),
+            vy: -(24 + Math.random() * 36),
+            r: (inRain ? 3.2 : 4.8) + Math.random() * 2,
+            age: 0,
+            life: 0.34,
+            color: inRain ? 0xa4dcff : 0xffe4a8,
+            gravity: inRain ? 320 : undefined,
+          });
         }
-        p.wasWalking = isWalking;
       }
-      if (isWalking) p.prevRunning = p.running;
-      else p.prevRunning = false;
 
-      if (p.facing !== p.lastFacing) {
-        p.squashVel -= 1.25;
-        p.lastFacing = p.facing;
-      }
-      const sec = Math.min(dt, 50) / 1000;
-      p.squashVel += (-260 * p.squash - 18 * p.squashVel) * sec;
-      p.squash = clamp(p.squash + p.squashVel * sec, -0.14, 0.14);
-
-      let dxPx = 0;
-      let lift = 0;
-      let lean = 0;
-      let motionScaleX = 1;
-      let motionScaleY = 1;
-      let visualFacing: 1 | -1 = p.facing;
-
+      // Outdoor rain-puddle boot splashes OR indoor footstep dust puffs + surface-aware footstep audio!
       if (isWalking) {
-        const elapsed = time - p.walkingSince!;
-        if (p.route && p.stairDir !== 0) {
-          const st = stairMotion(p.stairDir, elapsed, p.facing);
-          lift = st.lift * p.height;
-          lean = st.lean;
-        } else {
-          const t = elapsed / 1000;
-          const freq = p.running ? 4.2 : 2.75;
-          const arc = Math.abs(Math.sin(t * Math.PI * freq));
-          lift = arc * p.height * (p.running ? 0.052 : 0.036);
-          const strideStretch = (arc - 0.5) * (p.running ? 0.068 : 0.044);
-          motionScaleX = 1 - strideStretch * 0.65;
-          motionScaleY = 1 + strideStretch;
-          lean = Math.sin(t * Math.PI * freq) * (p.running ? 0.048 : 0.034) + p.facing * (p.running ? 0.068 : 0.036);
-        }
-        // Spawn outdoor rain-puddle boot splashes OR indoor footstep dust puffs + surface-aware footstep audio!
         const puffGap = p.running ? 135 : 255;
         if (p.def.detective && !this.reduceMotion && !this.rewinding && time - p.lastPuffAt > puffGap && this.dust.length < 44) {
           p.lastPuffAt = time;
@@ -536,80 +463,16 @@ class BuildingScene extends Phaser.Scene {
             );
           }
         }
-      } else if (activeEmote) {
-        dxPx = activeEmote.dx * p.height;
-        lift = activeEmote.lift * p.height;
-        lean = activeEmote.lean;
-        motionScaleX = activeEmote.scaleX;
-        motionScaleY = activeEmote.scaleY;
-        if (activeEmote.flip) visualFacing = (p.facing * -1) as 1 | -1;
-      } else {
-        const idle = idleMotion(p.id, time, p.phase, mood, inRain);
-        dxPx = idle.dx * p.height;
-        lift = idle.lift * p.height;
-        lean = idle.lean;
-        motionScaleX = idle.scaleX;
-        motionScaleY = idle.scaleY;
-        const mine = p.id === state.me;
-        if (!mine && p.target === null && !p.route && time > p.glanceAt) {
-          p.facing = p.facing === 1 ? -1 : 1;
-          p.glanceAt = time + 3500 + Math.random() * 7000;
-        }
       }
 
-      if (talk && !activeEmote) {
-        lift += talk.lift * p.height;
-        lean += talk.lean;
+      if (p.def.detective) {
+        const r = roomAt(plate, p.at.x, p.at.z);
+        if (r) openRooms.push(r);
       }
-      if (mood !== p.lastMood) {
-        if (p.lastMood !== null && (mood === "shocked" || mood === "cracked" || mood === "nervous") && !activeEmote) {
-          p.hopFrom = time;
-          p.squashVel += 2.2;
-        }
-        p.lastMood = mood;
-      }
-      if (p.hopFrom !== null) {
-        const k = (time - p.hopFrom) / 460;
-        if (k >= 1) {
-          p.hopFrom = null;
-          p.squashVel -= 2.1;
-        } else if (!activeEmote) {
-          lift += Math.sin(k * Math.PI) * p.height * 0.095;
-        }
-      }
-      const springX = this.reduceMotion ? 1 : 1 - p.squash * 0.65;
-      const springY = this.reduceMotion ? 1 : 1 + p.squash;
-      if (this.reduceMotion) {
-        dxPx = 0;
-        lift = 0;
-        lean = 0;
-        motionScaleX = 1;
-        motionScaleY = 1;
-        visualFacing = p.facing;
-      }
-      p.image.setFlipX(visualFacing < 0);
-      p.image.setPosition(feet.x + dxPx, feet.y - lift);
-      p.image.setRotation(lean);
-      p.image.setScale(p.scale * p.grow * motionScaleX * springX, p.scale * p.grow * motionScaleY * springY);
-
-      // Shadow tracks horizontal movement on the floor and shrinks/softens cleanly as the character jumps!
-      const footUp = wantPose === "walk-b" || wantPose === "walk-c";
-      const airFactor = clamp(1 - (lift / Math.max(1, p.height)) * 2.1, 0.58, 1);
-      const w = p.height * (TILE.w / TILE.h) * SHADOW_WIDTH * p.grow * (footUp ? 0.9 : 1) * airFactor;
-      const fade = (footUp ? 0.8 : 1) * airFactor;
-      for (const part of [p.shadow.rim, p.shadow.core]) part.setPosition(feet.x + dxPx, feet.y - p.height * 0.01).setScale(w / 100);
-      // In the rewind the living step out of the picture: only the night's ghosts are there.
-      const living = this.rewinding ? 0 : 1;
-      p.image.setAlpha(living);
-      p.shadow.rim.setAlpha(SHADOW_ALPHA.rim * fade * living);
-      p.shadow.core.setAlpha(SHADOW_ALPHA.core * fade * living);
-
-      const light = rgb(lightAt(plate, p.at.x, p.at.z));
-      p.tint = p.tint.map((c, k) => c + (light[k] - c) * tintEase) as [number, number, number];
-      p.image.setTint((Math.round(p.tint[0]) << 16) | (Math.round(p.tint[1]) << 8) | Math.round(p.tint[2]));
-
       if (p.id === state.selected) lit = p;
     }
+    this.facades.setOpenRooms(openRooms);
+
     if (moved || this.placed) {
       this.placed = false;
       const positions: Record<string, Spot> = {};
@@ -621,19 +484,20 @@ class BuildingScene extends Phaser.Scene {
     if (this.mineRing) {
       this.mineRing.setVisible(Boolean(mine) && !this.rewinding);
       if (mine) {
-        const w = Math.round(mine.height * (TILE.w / TILE.h) * 1.15);
+        const anchor = mine.view.getAnchor();
+        const w = Math.round(anchor.height * (TILE.w / TILE.h) * 1.15);
         if (Math.abs(this.mineRing.width - w) >= 1) this.mineRing.setSize(w, w * 0.26);
-        this.mineRing.setPosition(mine.shadow.core.x, mine.shadow.core.y + mine.height * 0.015);
+        this.mineRing.setPosition(anchor.feetX, anchor.feetY + anchor.height * 0.005);
         this.mineRing.setAlpha(this.reduceMotion ? 0.9 : 0.65 + 0.35 * Math.sin(time / 380));
       }
     }
     if (!this.glow) return;
     this.glow.setVisible(Boolean(lit));
     if (lit) {
-      // Re-shaping an ellipse rebuilds its outline, so only do it when the size really changes.
-      const w = Math.round(lit.image.displayWidth * 0.8);
+      const anchor = lit.view.getAnchor();
+      const w = Math.round(anchor.width * 0.8);
       if (Math.abs(this.glow.width - w) >= 1) this.glow.setSize(w, w * 0.22);
-      this.glow.setPosition(lit.shadow.core.x, lit.shadow.core.y + lit.height * 0.01);
+      this.glow.setPosition(anchor.feetX, anchor.feetY);
     }
   }
 
@@ -644,7 +508,7 @@ class BuildingScene extends Phaser.Scene {
    */
   private updateRewind(state: ReturnType<WorldStore["getState"]>) {
     const { plate } = this.options;
-    const map = state.view?.rewind ?? null;
+    const map = state.rewindMap ?? state.view?.rewind ?? null;
     const open = state.rewind.open && Boolean(map);
     if (open !== this.rewinding) {
       this.rewinding = open;
@@ -660,7 +524,7 @@ class BuildingScene extends Phaser.Scene {
       }
     }
     if (!open || !map) return;
-    const key = `${state.rewind.minute}|${map.sightings.length}|${map.sightings.map((s) => s.id).join(",").length}`;
+    const key = `${state.rewind.minute}|${map.sightings.length}|${map.sightings.map((s) => `${s.id}:${s.room}:${s.from}-${s.to}`).join(",")}`;
     if (key === this.ghostKey) return;
     this.ghostKey = key;
     const rooms = map.rooms.map((r) => {
@@ -674,10 +538,11 @@ class BuildingScene extends Phaser.Scene {
 
   private drawGhosts(ghosts: Ghost[]) {
     const { plate } = this.options;
-    const people = ghosts.map((g) => ({ g, person: plate.people.find((p) => p.suspect === g.who) })).filter((x) => x.person);
+    const people = ghosts.map((g) => ({ g, person: plate.people.find((p) => p.suspect === g.who || p.id === g.who) })).filter((x) => x.person);
     while (this.ghostSprites.length < people.length) {
       const glow = this.add.ellipse(0, 0, 10, 10, 0x9fd8ff, 0.22).setBlendMode(Phaser.BlendModes.ADD);
       const image = this.add.image(0, 0, "cast-0", 0).setOrigin(0.5, FEET);
+      this.layers?.ghosts.add([glow, image]);
       this.ghostSprites.push({ image, glow });
     }
     this.ghostSprites.forEach((sprite, i) => {
@@ -710,7 +575,7 @@ class BuildingScene extends Phaser.Scene {
     const p = state.me ? this.people.find((q) => q.id === state.me) : undefined;
     if (!p) return;
     const running = state.run;
-    const step = ((running ? RUN_CM_PER_S : WALK_CM_PER_S) * dt) / 1000;
+    const stairSpeed = running ? RUN_CM_PER_S : WALK_CM_PER_S * 1.25;
     const climb = state.takeClimb();
     if (climb && !p.route) {
       const path = stairsFrom(plate, p.at, climb);
@@ -718,57 +583,77 @@ class BuildingScene extends Phaser.Scene {
         p.route = path;
         p.stairDir = climb;
         p.target = null;
+        p.vx = 0;
         p.running = running;
         p.walkingSince ??= time;
         this.follow(p.id);
       }
     }
     if (p.route) {
+      const stairStep = (stairSpeed * dt) / 1000;
       p.running = running;
       const [nx, nz] = p.route[0];
       const dx = nx - p.at.x;
       const dz = nz - p.at.z;
       const dist = Math.hypot(dx, dz);
       if (Math.abs(dx) > 0.5) p.facing = dx < 0 ? -1 : 1;
-      if (dist <= step) {
+      if (dist <= stairStep) {
         p.at = { x: nx, z: nz };
         p.route.shift();
         if (!p.route.length) {
           p.route = null;
           p.stairDir = 0;
-          p.walkingSince = null;
-          p.running = false;
-          this.steering = 0;
-          this.steeringRun = false;
-          state.reportWalk({ x: p.at.x, z: p.at.z, to: null });
+          // If the player is still holding left/right at the top/bottom of stairs, seamlessly keep walking!
+          if (state.steer === 0) {
+            p.walkingSince = null;
+            p.running = false;
+            this.steering = 0;
+            this.steeringRun = false;
+            state.reportWalk({ x: p.at.x, z: p.at.z, to: null });
+          } else {
+            this.steering = 0;
+          }
         }
       } else {
-        p.at = { x: p.at.x + (dx / dist) * step, z: p.at.z + (dz / dist) * step };
+        p.at = { x: p.at.x + (dx / dist) * stairStep, z: p.at.z + (dz / dist) * stairStep };
       }
       this.placed = true;
       return;
     }
     const dir = state.steer;
-    if (dir !== 0) {
+    const maxSpeed = running ? RUN_CM_PER_S : WALK_CM_PER_S;
+    const wantVx = dir * maxSpeed;
+    // Crisp, buttery acceleration (45ms) & braking (35ms) — eliminates robotic binary start/stop!
+    const accelTau = dir !== 0 ? 45 : 35;
+    p.vx += (wantVx - p.vx) * (1 - Math.exp(-dt / accelTau));
+    if (dir === 0 && Math.abs(p.vx) < 8) p.vx = 0;
+
+    if (dir !== 0 || p.vx !== 0) {
       const span = floorSpan(plate, p.at);
-      if (!span) return;
-      const x = clamp(p.at.x + dir * step, span.x0, span.x1);
-      p.target = null;
-      p.facing = dir < 0 ? -1 : 1;
-      p.running = running;
+      if (!span) {
+        p.vx = 0;
+        return;
+      }
+      const x = clamp(p.at.x + (p.vx * dt) / 1000, span.x0, span.x1);
+      if (dir !== 0) {
+        p.target = null;
+        p.facing = dir < 0 ? -1 : 1;
+        if (this.gestures.active === 0 && this.following !== p.id) this.follow(p.id);
+      }
+      p.running = running && dir !== 0;
       if (x !== p.at.x) {
         p.walkingSince ??= time;
         p.at = { x, z: p.at.z };
         this.placed = true;
       } else {
+        p.vx = 0;
         p.walkingSince = null;
         p.running = false;
       }
-      if (this.steering !== dir || this.steeringRun !== running) {
+      if (dir !== 0 && (this.steering !== dir || this.steeringRun !== running)) {
         this.steering = dir;
         this.steeringRun = running;
         state.reportWalk({ x: p.at.x, z: p.at.z, to: dir > 0 ? span.x1 : span.x0, run: running });
-        if (this.following !== p.id) this.follow(p.id);
       }
     } else if (this.steering !== 0) {
       this.steering = 0;
@@ -829,18 +714,19 @@ class BuildingScene extends Phaser.Scene {
     this.options.store.getState().setViewport(this.view, this.range);
   }
 
-  private cameraFor(target: CameraTarget): Camera {
+  private cameraFor(target: CameraTarget, dt = 16): Camera {
     const { plate } = this.options;
     if (target.kind === "whole") return wholeBuilding(this.view, plate);
     if (target.kind === "closeUp") return closeUpOn(this.view, plate, this.cam.x, this.cam.y);
-    if (target.kind === "person") return this.followCamera(target.id) ?? this.cam;
+    if (target.kind === "person") return this.followCamera(target.id, dt) ?? this.cam;
     return onRoom(this.view, plate, target.id, this.cam.zoom, this.range) ?? this.cam;
   }
 
   /** Spawns themed in-world particles tailored to each emote's body choreography. */
   private spawnEmoteFx(who: Person, anim: EmoteAnim) {
-    const cx = who.image.x;
-    const cy = who.image.y - who.height * 0.72;
+    const anchor = who.view.getAnchor();
+    const cx = anchor.bodyX;
+    const cy = anchor.bodyY - anchor.height * 0.72;
     if (anim === "cheer") {
       const palette = [0xffe066, 0x6ff2e8, 0xff85a6, 0xffffff];
       for (let i = 0; i < 16; i++) {
@@ -971,10 +857,11 @@ class BuildingScene extends Phaser.Scene {
       if (this.seenBursts.has(key)) continue;
       this.seenBursts.add(key);
       const who = this.people.find((p) => p.id === b.sticker);
-      if (!who || who.emoteAnim) continue;
-      who.hopFrom = time;
-      const cx = who.image.x;
-      const cy = who.image.y - who.height * 0.72;
+      if (!who || who.view.isPlayingEmote()) continue;
+      who.view.triggerHop(time);
+      const anchor = who.view.getAnchor();
+      const cx = anchor.bodyX;
+      const cy = anchor.bodyY - anchor.height * 0.72;
       for (let i = 0; i < 12; i++) {
         const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.35;
         const spd = 65 + Math.random() * 95;
@@ -1027,13 +914,14 @@ class BuildingScene extends Phaser.Scene {
     }
   }
 
-  /** A close-up on someone, from where their sprite is now (with gentle look-ahead while walking). */
-  private followCamera(id: string): Camera | null {
+  /** A close-up on someone, from where their character stands now (frame-rate-independent gentle look-ahead). */
+  private followCamera(id: string, dt = 16): Camera | null {
     const p = this.people.find((x) => x.id === id);
     if (!p) return null;
-    const wantLead = !this.reduceMotion && p.walkingSince !== null ? p.facing * (p.running ? 110 : 55) : 0;
-    this.lookAhead += (wantLead - this.lookAhead) * 0.08;
-    return closeUpOn(this.view, this.options.plate, p.image.x + this.lookAhead, p.image.y - p.height * 0.45);
+    const anchor = p.view.getAnchor();
+    const wantLead = !this.reduceMotion && p.walkingSince !== null ? p.facing * (p.running ? 76 : 38) : 0;
+    this.lookAhead += (wantLead - this.lookAhead) * (1 - Math.exp(-Math.max(1, dt) / 260));
+    return closeUpOn(this.view, this.options.plate, anchor.feetX + this.lookAhead, anchor.feetY - anchor.height * 0.45);
   }
 
   private follow(id: string | null) {
@@ -1097,6 +985,21 @@ class BuildingScene extends Phaser.Scene {
         const at = Object.fromEntries(this.people.map((p) => [p.id, p.at]));
         const hit = personAt(plate, spot.x, spot.y, TAP_SLACK / this.cam.zoom, at);
         store.getState().select(hit);
+        // Clicking empty floor on your current level walks your detective straight there!
+        if (!hit && !this.rewinding) {
+          const meId = store.getState().me;
+          const me = meId ? this.people.find((q) => q.id === meId) : undefined;
+          if (me && !me.route) {
+            const worldX = plate.extent.x0 + spot.x / plate.pxPerCm;
+            const worldZ = plate.extent.z1 - spot.y / plate.pxPerCm;
+            const span = floorSpan(plate, me.at);
+            if (span && worldZ >= me.at.z - 40 && worldZ <= me.at.z + 240 && worldX >= span.x0 - 40 && worldX <= span.x1 + 40) {
+              const goalX = clamp(worldX, span.x0, span.x1);
+              this.walkTo(me.id, goalX, this.time.now, Math.abs(goalX - me.at.x) > 260);
+              this.follow(me.id);
+            }
+          }
+        }
       } else if (e.kind === "doubleTap") {
         // Zoomed out: dive in where you tapped. Zoomed in: back out to the whole building.
         const spot = screenToPlate(this.cam, this.view, e.x, e.y);

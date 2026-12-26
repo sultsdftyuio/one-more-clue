@@ -16,11 +16,11 @@ export type Pose = Mood | Step | ActionPose;
 
 /** The walk plays a, b, a, c, each for STEP_MS (or RUN_STEP_MS while running). */
 export const WALK_CYCLE: Step[] = ["walk-a", "walk-b", "walk-a", "walk-c"];
-export const STEP_MS = 130;
-export const RUN_STEP_MS = 78;
-/** Walking pace in cm per second: an unhurried stroll (135), or a brisk jog when holding Shift / double-tapping (265). */
-export const WALK_CM_PER_S = 135;
-export const RUN_CM_PER_S = 265;
+export const STEP_MS = 112;
+export const RUN_STEP_MS = 68;
+/** Walking pace in cm per second: a crisp, responsive stroll (185), or a fast sprint with Shift / double-tap (355). */
+export const WALK_CM_PER_S = 185;
+export const RUN_CM_PER_S = 355;
 
 /** One tile, in px, and the space round it on a sheet. */
 export const TILE = { w: 300, h: 420 };

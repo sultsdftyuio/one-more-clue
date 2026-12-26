@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { Ambience, getAudioSettings, Music, play, setAudioSettings, speak, subscribeAudio, unlock } from "@/components/game/audio/sound";
 import { cx } from "@/lib/cx";
@@ -127,11 +127,6 @@ function harborCast(mine: string): Record<string, CastMember> {
   };
 }
 
-const LEFT = new Set(["ArrowLeft", "a", "A"]);
-const RIGHT = new Set(["ArrowRight", "d", "D"]);
-const UP = new Set(["ArrowUp", "w", "W"]);
-const DOWN = new Set(["ArrowDown", "s", "S"]);
-
 /**
  * Floating Night-in-the-Woods-style interactive markers directly over real world props!
  * Click any marker (or walk near & press E) to launch a mini-game, toggle lights, or trigger live world effects.
@@ -151,67 +146,106 @@ function WorldPropMarkers({
   vinylOn: boolean;
   onTrigger: (prop: InteractiveProp) => void;
 }) {
-  const camera = useStore(store, (s) => s.camera);
-  const view = useStore(store, (s) => s.viewport);
-  if (!camera || !view.w || !view.h || !Number.isFinite(camera.x) || !Number.isFinite(camera.y) || !Number.isFinite(camera.zoom) || camera.zoom <= 0) return null;
+  const lampRef = useRef<HTMLDivElement>(null);
+  const vinylRef = useRef<HTMLDivElement>(null);
+  const propRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Position every overlay with GPU-composited translate3d via store.subscribe — ZERO React re-renders while walking!
+  useLayoutEffect(() => {
+    const lampPlate = toPlate(plate, 2905, 118);
+    const vinylPlate = toPlate(plate, 225, 145);
+    const propPlates = INTERACTIVE_PROPS.map((p) => ({ id: p.id, wp: toPlate(plate, p.x, p.z) }));
+    const place = () => {
+      const { camera, viewport: view } = store.getState();
+      const valid =
+        Boolean(camera && view.w && view.h && Number.isFinite(camera.x) && Number.isFinite(camera.y) && Number.isFinite(camera.zoom) && camera.zoom > 0);
+      if (lampRef.current) {
+        if (!valid) {
+          lampRef.current.style.visibility = "hidden";
+        } else {
+          const lp = plateToScreen(camera, view, lampPlate.x, lampPlate.y);
+          const r = Math.max(40, 145 * plate.pxPerCm * camera.zoom);
+          lampRef.current.style.visibility = "visible";
+          lampRef.current.style.width = `${(r * 2).toFixed(1)}px`;
+          lampRef.current.style.height = `${(r * 2).toFixed(1)}px`;
+          lampRef.current.style.transform = `translate3d(${(lp.x - r).toFixed(1)}px, ${(lp.y - r).toFixed(1)}px, 0)`;
+        }
+      }
+      if (vinylRef.current) {
+        if (!valid) {
+          vinylRef.current.style.visibility = "hidden";
+        } else {
+          const vp = plateToScreen(camera, view, vinylPlate.x, vinylPlate.y);
+          vinylRef.current.style.visibility = "visible";
+          vinylRef.current.style.transform = `translate3d(${vp.x.toFixed(1)}px, ${(vp.y - 26).toFixed(1)}px, 0) translate(-50%, -50%)`;
+        }
+      }
+      const zoomedIn = valid && camera.zoom >= 0.22;
+      for (const { id, wp } of propPlates) {
+        const el = propRefs.current[id];
+        if (!el) continue;
+        if (!valid) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        const pt = plateToScreen(camera, view, wp.x, wp.y);
+        const onScreen = Number.isFinite(pt.x) && Number.isFinite(pt.y) && pt.x >= -80 && pt.x <= view.w + 80 && pt.y >= -60 && pt.y <= view.h + 60;
+        if (!onScreen || (!zoomedIn && id !== nearId)) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        el.style.visibility = "visible";
+        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    };
+    place();
+    return store.subscribe((s, prev) => {
+      if (s.camera !== prev.camera || s.viewport !== prev.viewport) place();
+    });
+  }, [plate, store, nearId, vinylOn]);
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       {/* Live emerald glow toggle overlay right over Black Cat Antiques when lamp is switched! */}
-      {(() => {
-        const pt = toPlate(plate, 2905, 118);
-        const lp = plateToScreen(camera, view, pt.x, pt.y);
-        const r = Math.max(40, 145 * plate.pxPerCm * camera.zoom);
-        return (
-          <div
-            className="pointer-events-none absolute rounded-full transition-opacity duration-300"
-            style={{
-              left: lp.x - r,
-              top: lp.y - r,
-              width: r * 2,
-              height: r * 2,
-              opacity: lampOn ? 0.24 : 0,
-              background: "radial-gradient(circle, rgba(75,245,162,0.85) 0%, rgba(45,212,133,0.22) 48%, transparent 72%)",
-              mixBlendMode: "screen",
-            }}
-          />
-        );
-      })()}
+      <div
+        ref={lampRef}
+        className="pointer-events-none absolute top-0 left-0 rounded-full transition-opacity duration-300 will-change-transform"
+        style={{
+          visibility: "hidden",
+          opacity: lampOn ? 0.24 : 0,
+          background: "radial-gradient(circle, rgba(75,245,162,0.85) 0%, rgba(45,212,133,0.22) 48%, transparent 72%)",
+          mixBlendMode: "screen",
+        }}
+      />
 
       {/* Live spinning vinyl musical aura in Vinyl Lounge */}
-      {vinylOn && (() => {
-        const pt = toPlate(plate, 225, 145);
-        const vp = plateToScreen(camera, view, pt.x, pt.y);
-        return (
-          <div
-            className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 animate-bounce font-display text-xl text-[#FF7AA2] [text-shadow:0_2px_8px_rgba(255,82,136,0.9)]"
-            style={{ left: vp.x, top: vp.y - 26 }}
-          >
-            ♪ ♫
-          </div>
-        );
-      })()}
+      {vinylOn && (
+        <div
+          ref={vinylRef}
+          style={{ visibility: "hidden" }}
+          className="pointer-events-none absolute top-0 left-0 will-change-transform font-display text-xl text-[#FF7AA2] [text-shadow:0_2px_8px_rgba(255,82,136,0.9)]"
+        >
+          ♪ ♫
+        </div>
+      )}
 
       {/* Interactive world prop pills (always clickable, glow gold with [E] when within reach!) */}
       {INTERACTIVE_PROPS.map((prop) => {
-        const wp = toPlate(plate, prop.x, prop.z);
-        const pt = plateToScreen(camera, view, wp.x, wp.y);
-        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
-        if (pt.x < -80 || pt.x > view.w + 80 || pt.y < -60 || pt.y > view.h + 60) return null;
         const near = prop.id === nearId;
-        const zoomedIn = camera.zoom >= 0.22;
-        if (!zoomedIn && !near) return null;
         return (
           <button
             key={prop.id}
+            ref={(el) => {
+              propRefs.current[prop.id] = el;
+            }}
             type="button"
             onClick={() => onTrigger(prop)}
-            style={{ left: pt.x, top: pt.y }}
+            style={{ visibility: "hidden" }}
             className={cx(
-              "pointer-events-auto absolute -translate-x-1/2 -translate-y-full flex items-center gap-1.5 rounded-full border-2 border-ink px-2.5 py-1 text-xs font-extrabold shadow-pop-sm transition cursor-pointer",
+              "pointer-events-auto absolute top-0 left-0 will-change-transform flex items-center gap-1.5 rounded-full border-2 border-ink px-2.5 py-1 text-xs font-extrabold shadow-pop-sm cursor-pointer",
               near
-                ? "scale-105 bg-mustard text-ink animate-bounce"
-                : "bg-night/90 text-cream hover:scale-105 hover:bg-cream hover:text-ink",
+                ? "bg-mustard text-ink"
+                : "bg-night/90 text-cream hover:bg-cream hover:text-ink",
             )}
           >
             <span>{prop.icon}</span>
@@ -263,9 +297,13 @@ export function HarborStreetPreview() {
 
   const ready = useStore(store, (s) => s.status.stage === "ready");
   const selected = useStore(store, (s) => s.selected);
-  const positions = useStore(store, (s) => s.positions);
   const rewinding = useStore(store, (s) => s.rewind.open);
-  const pos = positions[mine];
+  const [nearClueId, setNearClueId] = useState<string | null>(null);
+  const [nearPropId, setNearPropId] = useState<string | null>(null);
+  const [nearLocal, setNearLocal] = useState<string | null>(null);
+  const myAtRef = useRef<{ x: number; z: number } | null>(null);
+  const lastAudioRoom = useRef<string | null>(null);
+  const climbHeldRef = useRef<1 | -1 | 0>(0);
   const reactTimer = useRef<number | null>(null);
 
   const sightings = useMemo(
@@ -361,48 +399,57 @@ export function HarborStreetPreview() {
     if (ready) store.getState().look({ kind: "person", id: mine });
   }, [mine, ready, demo, store]);
 
-  const myAt = useMemo(() => {
-    if (!plate) return null;
-    const base = plate.people.find((p) => p.id === mine);
-    return pos ?? (base ? { x: base.x, z: base.z } : null);
-  }, [plate, mine, pos]);
+  const nearClue = useMemo(() => (nearClueId ? night.clues.find((c) => c.id === nearClueId) ?? null : null), [nearClueId, night]);
+  const nearProp = useMemo(() => (nearPropId ? INTERACTIVE_PROPS.find((p) => p.id === nearPropId) ?? null : null), [nearPropId]);
 
-  const nearClue = useMemo(() => {
-    if (!myAt) return null;
-    return night.clues.find((c) => Math.abs(c.x - myAt.x) < 92 && Math.abs(c.z - myAt.z) < 120) ?? null;
-  }, [myAt, night]);
-
-  const nearProp = useMemo(() => {
-    if (!myAt) return null;
-    return (
-      INTERACTIVE_PROPS.find((p) => Math.abs(p.x - myAt.x) < 92 && Math.abs(p.floorZ - myAt.z) < 40) ?? null
-    );
-  }, [myAt]);
-
-  const nearLocal = useMemo(() => {
-    if (!plate || !myAt) return null;
-    for (const locId of ["nora", "clara", "marco", "arthur"]) {
-      const base = plate.people.find((p) => p.id === locId);
-      const locAt = positions[locId] ?? (base ? { x: base.x, z: base.z } : null);
-      if (locAt && Math.abs(locAt.x - myAt.x) < 105 && Math.abs(locAt.z - myAt.z) < 40) return locId;
-    }
-    return null;
-  }, [plate, myAt, positions]);
-
-  // Dynamic indoor/outdoor rain & room-tone audio mix! Rain opens up in alleys/pier and muffles indoors.
+  // Lightweight position observer: ZERO React re-renders per frame while walking!
+  // Only updates React state or audio mix when a nearby target, stairs flag, or room actually changes.
   useEffect(() => {
-    if (!plate || !myAt) return;
-    const rid = roomAt(plate, myAt.x, myAt.z);
-    const outside = rid === "alley" || rid === "pier" || rid === "lane" || !rid;
-    const hum = rid === "halden_security" || rid === "halden_lab4" || rid === "studio" ? 0.55 : outside ? 0.08 : 0.22;
-    Ambience.set({ rain: outside ? 0.95 : 0.62, muffle: outside ? 0.08 : 0.78, hum });
-  }, [plate, myAt]);
+    if (!plate) return;
+    const baseMe = plate.people.find((p) => p.id === mine);
+    const localBases = ["nora", "clara", "marco", "arthur"].map((id) => ({ id, base: plate.people.find((p) => p.id === id) }));
+    const sync = (positions: Record<string, { x: number; z: number }>) => {
+      const curAt = positions[mine] ?? (baseMe ? { x: baseMe.x, z: baseMe.z } : null);
+      myAtRef.current = curAt;
+      if (!curAt) return;
 
-  // Check stairs availability
-  useEffect(() => {
-    if (!plate || !myAt) return;
-    setStairs({ up: Boolean(stairsFrom(plate, myAt, 1)), down: Boolean(stairsFrom(plate, myAt, -1)) });
-  }, [plate, myAt]);
+      const clue = night.clues.find((c) => Math.abs(c.x - curAt.x) < 92 && Math.abs(c.z - curAt.z) < 120)?.id ?? null;
+      setNearClueId((prev) => (prev === clue ? prev : clue));
+
+      const prop = INTERACTIVE_PROPS.find((p) => Math.abs(p.x - curAt.x) < 92 && Math.abs(p.floorZ - curAt.z) < 40)?.id ?? null;
+      setNearPropId((prev) => (prev === prop ? prev : prop));
+
+      let loc: string | null = null;
+      for (const { id, base } of localBases) {
+        const locAt = positions[id] ?? (base ? { x: base.x, z: base.z } : null);
+        if (locAt && Math.abs(locAt.x - curAt.x) < 105 && Math.abs(locAt.z - curAt.z) < 40) {
+          loc = id;
+          break;
+        }
+      }
+      setNearLocal((prev) => (prev === loc ? prev : loc));
+
+      const up = Boolean(stairsFrom(plate, curAt, 1));
+      const down = Boolean(stairsFrom(plate, curAt, -1));
+      setStairs((prev) => (prev.up === up && prev.down === down ? prev : { up, down }));
+
+      // If the player is holding W/S while walking onto stairs, start climbing automatically!
+      if (climbHeldRef.current === 1 && up) store.getState().requestClimb(1);
+      else if (climbHeldRef.current === -1 && down) store.getState().requestClimb(-1);
+
+      const rid = roomAt(plate, curAt.x, curAt.z) ?? "__outside__";
+      if (rid !== lastAudioRoom.current) {
+        lastAudioRoom.current = rid;
+        const outside = rid === "alley" || rid === "pier" || rid === "lane" || rid === "__outside__";
+        const hum = rid === "halden_security" || rid === "halden_lab4" || rid === "studio" ? 0.55 : outside ? 0.08 : 0.22;
+        Ambience.set({ rain: outside ? 0.95 : 0.62, muffle: outside ? 0.08 : 0.78, hum });
+      }
+    };
+    sync(store.getState().positions);
+    return store.subscribe((s, prev) => {
+      if (s.positions !== prev.positions) sync(s.positions);
+    });
+  }, [plate, mine, night, store]);
 
   const triggerProp = useCallback(
     (prop: InteractiveProp) => {
@@ -525,50 +572,78 @@ export function HarborStreetPreview() {
     [moodIdx, night, store],
   );
 
-  // Keyboard steering + E interaction
+  // Keep latest interaction targets in a ref so the keyboard effect NEVER tears down while walking!
+  const interactRef = useRef({ nearClue, nearProp, nearLocal, inspectClue, triggerProp, talkToLocal });
+  interactRef.current = { nearClue, nearProp, nearLocal, inspectClue, triggerProp, talkToLocal };
+
+  // Keyboard steering + E interaction (uses physical key codes so Shift+A/D release never sticks!)
   useEffect(() => {
-    if (!plate || anyModalOpen) return;
+    if (!plate || anyModalOpen) {
+      store.getState().setSteer(0);
+      store.getState().setRun(false);
+      return;
+    }
+    const LEFT_CODES = new Set(["ArrowLeft", "KeyA"]);
+    const RIGHT_CODES = new Set(["ArrowRight", "KeyD"]);
+    const UP_CODES = new Set(["ArrowUp", "KeyW"]);
+    const DOWN_CODES = new Set(["ArrowDown", "KeyS"]);
     const held = new Set<string>();
+    let shiftDown = false;
     const syncDir = () => {
-      const l = [...held].some((k) => LEFT.has(k));
-      const r = [...held].some((k) => RIGHT.has(k));
-      store.getState().setSteer((r ? 1 : 0) - (l ? 1 : 0));
+      const l = [...held].some((c) => LEFT_CODES.has(c));
+      const r = [...held].some((c) => RIGHT_CODES.has(c));
+      const dir = (r ? 1 : 0) - (l ? 1 : 0);
+      store.getState().setSteer(dir);
+      store.getState().setRun(dir !== 0 && shiftDown);
     };
     const onDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
       if (e.key === "Shift") {
-        store.getState().setRun(true);
+        shiftDown = true;
+        syncDir();
         return;
       }
-      if (LEFT.has(e.key) || RIGHT.has(e.key)) {
-        held.add(e.key);
+      shiftDown = e.shiftKey;
+      if (LEFT_CODES.has(e.code) || RIGHT_CODES.has(e.code)) {
+        e.preventDefault();
+        held.add(e.code);
         setRemark(null);
         syncDir();
         return;
       }
-      if (UP.has(e.key)) {
+      if (UP_CODES.has(e.code)) {
+        e.preventDefault();
+        climbHeldRef.current = 1;
+        store.getState().setRun(shiftDown);
         store.getState().requestClimb(1);
         return;
       }
-      if (DOWN.has(e.key)) {
+      if (DOWN_CODES.has(e.code)) {
+        e.preventDefault();
+        climbHeldRef.current = -1;
+        store.getState().setRun(shiftDown);
         store.getState().requestClimb(-1);
         return;
       }
-      if (e.key === "e" || e.key === "E") {
-        if (nearClue) {
-          inspectClue(nearClue);
+      if (e.code === "KeyE" && !e.repeat) {
+        const cur = interactRef.current;
+        if (cur.nearClue) {
+          cur.inspectClue(cur.nearClue);
           return;
         }
-        if (nearProp) {
-          triggerProp(nearProp);
+        if (cur.nearProp) {
+          cur.triggerProp(cur.nearProp);
           return;
         }
-        if (nearLocal) {
-          talkToLocal(nearLocal);
+        if (cur.nearLocal) {
+          cur.talkToLocal(cur.nearLocal);
           return;
         }
-        if (myAt) {
-          const nearLook = plate.looks.find((l) => Math.abs(l.x - myAt.x) < 95 && Math.abs(l.z - myAt.z) < 220);
+        const curAt = myAtRef.current;
+        if (curAt) {
+          const nearLook = plate.looks.find((l) => Math.abs(l.x - curAt.x) < 95 && Math.abs(l.z - curAt.z) < 220);
           if (nearLook) {
             play("tap");
             setRemark({ name: nearLook.name, line: nearLook.line });
@@ -581,11 +656,20 @@ export function HarborStreetPreview() {
       }
     };
     const onUp = (e: KeyboardEvent) => {
-      if (e.key === "Shift") store.getState().setRun(false);
-      if (held.delete(e.key)) syncDir();
+      if (e.key === "Shift") {
+        shiftDown = false;
+        syncDir();
+        return;
+      }
+      if (UP_CODES.has(e.code) && climbHeldRef.current === 1) climbHeldRef.current = 0;
+      if (DOWN_CODES.has(e.code) && climbHeldRef.current === -1) climbHeldRef.current = 0;
+      shiftDown = e.shiftKey;
+      if (held.delete(e.code)) syncDir();
     };
     const clearHeld = () => {
       held.clear();
+      shiftDown = false;
+      climbHeldRef.current = 0;
       store.getState().setSteer(0);
       store.getState().setRun(false);
     };
@@ -598,7 +682,7 @@ export function HarborStreetPreview() {
       window.removeEventListener("blur", clearHeld);
       clearHeld();
     };
-  }, [plate, anyModalOpen, nearClue, nearProp, nearLocal, myAt, inspectClue, triggerProp, talkToLocal, store]);
+  }, [plate, anyModalOpen, store]);
 
   const sendEmote = (preset: EmotePreset) => {
     unlock();
@@ -627,10 +711,11 @@ export function HarborStreetPreview() {
   };
 
   const pingHere = () => {
-    if (!plate || !myAt) return;
-    const rid = roomAt(plate, myAt.x, myAt.z);
+    const curAt = myAtRef.current;
+    if (!plate || !curAt) return;
+    const rid = roomAt(plate, curAt.x, curAt.z);
     const rname = plate.rooms.find((r) => r.id === rid)?.name;
-    store.getState().addPing({ by: "me", spot: null, x: myAt.x, z: myAt.z + 75, at: Date.now(), note: rname ? `Come to ${rname}!` : "Come here!" });
+    store.getState().addPing({ by: "me", spot: null, x: curAt.x, z: curAt.z + 75, at: Date.now(), note: rname ? `Come to ${rname}!` : "Come here!" });
   };
 
   const cast = useMemo(() => harborCast(mine), [mine]);

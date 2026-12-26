@@ -82,6 +82,8 @@ type Person = {
   facing: 1 | -1;
   /** Direction of an active stair climb (+1 up, -1 down, 0 flat). */
   stairDir: 1 | -1 | 0;
+  /** Smooth horizontal velocity (cm/s) for crisp acceleration & braking under keyboard steering. */
+  vx: number;
   /** When they next glance the other way while standing (scene time, ms). */
   glanceAt: number;
   /** Next time an idle suspect gently paces to another spot inside their own room (ms). */
@@ -217,6 +219,7 @@ class BuildingScene extends Phaser.Scene {
         running: false,
         facing: 1,
         stairDir: 0,
+        vx: 0,
         glanceAt: 4000 + Math.random() * 6000,
         paceAt: 5000 + Math.random() * 7000,
         lastPuffAt: 0,
@@ -244,26 +247,44 @@ class BuildingScene extends Phaser.Scene {
   update(time: number) {
     const { store, plate } = this.options;
     const state = store.getState();
-    // Phaser's own delta is smoothed; the frame meter wants the real one.
-    const dt = Math.min(this.game.loop.rawDelta, 100);
+    // Phaser's own delta is smoothed; cap at 50 ms so tab switches or frame hiccups never teleport characters.
+    const dt = Math.min(this.game.loop.rawDelta, 50);
 
+    // 1. Simulate movement & character animations FIRST so the camera tracks this exact frame (zero 1-frame lag!).
+    this.updateRewind(state);
+    if (!this.rewinding) this.ambience?.update(time, dt);
+    if (this.rewinding) {
+      this.ghostSprites.forEach((g, i) => {
+        if (!g.image.visible) return;
+        const wobble = this.reduceMotion ? 1 : 0.86 + 0.14 * Math.sin(time / 70 + i * 1.7) * Math.sin(time / 330 + i);
+        g.image.setAlpha((g.image.getData("alpha") ?? 0.9) * wobble);
+        g.glow.setAlpha((g.glow.getData("alpha") ?? 0.2) * wobble);
+      });
+    }
+    const walk = state.takeWalk();
+    if (walk) this.walkTo(walk.id, walk.x, time);
+    this.steerMe(state, time, dt);
+    for (const move of state.takeRemote()) this.remoteMove(move, time);
+    this.animatePeople(time, dt, state);
+    this.facades.update(dt, this.reduceMotion);
+    this.updateEffects(time, dt, state);
+
+    // 2. Update camera AFTER movement using the fresh frame positions.
     const target = state.takeRequest();
     if (target) {
       this.follow(target.kind === "person" ? target.id : null);
-      this.goal = this.cameraFor(target);
+      this.goal = this.cameraFor(target, dt);
       this.fling = { vx: 0, vy: 0 };
     }
     if (this.gestures.active === 0) {
-      // Keep whoever we follow in the middle, wherever they go.
-      if (this.following) this.goal = this.followCamera(this.following) ?? this.goal;
+      if (this.following) this.goal = this.followCamera(this.following, dt) ?? this.goal;
       if (this.goal) {
-        this.cam = easeCamera(this.cam, this.goal, dt);
+        this.cam = easeCamera(this.cam, this.goal, dt, this.following ? 75 : 110);
         if (this.cam === this.goal) this.goal = null;
       } else if (this.fling.vx || this.fling.vy) {
         const step = glide(this.fling.vx, this.fling.vy, dt);
         const moved = panBy(this.cam, step.dx, step.dy);
         this.cam = clampCamera(moved, this.view, plate, this.range);
-        // Stop at an edge instead of pushing against it.
         this.fling = { vx: this.cam.x === moved.x ? step.vx : 0, vy: this.cam.y === moved.y ? step.vy : 0 };
       }
     }
@@ -280,24 +301,6 @@ class BuildingScene extends Phaser.Scene {
       this.mapImage.setVisible(sharp < 1);
     }
 
-    this.updateRewind(state);
-    if (!this.rewinding) this.ambience?.update(time, dt);
-    // Ghosts flicker a little, like a worn tape (steady with reduced motion).
-    if (this.rewinding) {
-      this.ghostSprites.forEach((g, i) => {
-        if (!g.image.visible) return;
-        const wobble = this.reduceMotion ? 1 : 0.86 + 0.14 * Math.sin(time / 70 + i * 1.7) * Math.sin(time / 330 + i);
-        g.image.setAlpha((g.image.getData("alpha") ?? 0.9) * wobble);
-        g.glow.setAlpha((g.glow.getData("alpha") ?? 0.2) * wobble);
-      });
-    }
-    const walk = state.takeWalk();
-    if (walk) this.walkTo(walk.id, walk.x, time);
-    this.steerMe(state, time, dt);
-    for (const move of state.takeRemote()) this.remoteMove(move, time);
-    this.animatePeople(time, dt, state);
-    this.facades.update(dt, this.reduceMotion);
-    this.updateEffects(time, dt, state);
     state.setCamera(this.cam);
     this.countFrame(time, dt);
   }
@@ -572,7 +575,7 @@ class BuildingScene extends Phaser.Scene {
     const p = state.me ? this.people.find((q) => q.id === state.me) : undefined;
     if (!p) return;
     const running = state.run;
-    const step = ((running ? RUN_CM_PER_S : WALK_CM_PER_S) * dt) / 1000;
+    const stairSpeed = running ? RUN_CM_PER_S : WALK_CM_PER_S * 1.25;
     const climb = state.takeClimb();
     if (climb && !p.route) {
       const path = stairsFrom(plate, p.at, climb);
@@ -580,57 +583,77 @@ class BuildingScene extends Phaser.Scene {
         p.route = path;
         p.stairDir = climb;
         p.target = null;
+        p.vx = 0;
         p.running = running;
         p.walkingSince ??= time;
         this.follow(p.id);
       }
     }
     if (p.route) {
+      const stairStep = (stairSpeed * dt) / 1000;
       p.running = running;
       const [nx, nz] = p.route[0];
       const dx = nx - p.at.x;
       const dz = nz - p.at.z;
       const dist = Math.hypot(dx, dz);
       if (Math.abs(dx) > 0.5) p.facing = dx < 0 ? -1 : 1;
-      if (dist <= step) {
+      if (dist <= stairStep) {
         p.at = { x: nx, z: nz };
         p.route.shift();
         if (!p.route.length) {
           p.route = null;
           p.stairDir = 0;
-          p.walkingSince = null;
-          p.running = false;
-          this.steering = 0;
-          this.steeringRun = false;
-          state.reportWalk({ x: p.at.x, z: p.at.z, to: null });
+          // If the player is still holding left/right at the top/bottom of stairs, seamlessly keep walking!
+          if (state.steer === 0) {
+            p.walkingSince = null;
+            p.running = false;
+            this.steering = 0;
+            this.steeringRun = false;
+            state.reportWalk({ x: p.at.x, z: p.at.z, to: null });
+          } else {
+            this.steering = 0;
+          }
         }
       } else {
-        p.at = { x: p.at.x + (dx / dist) * step, z: p.at.z + (dz / dist) * step };
+        p.at = { x: p.at.x + (dx / dist) * stairStep, z: p.at.z + (dz / dist) * stairStep };
       }
       this.placed = true;
       return;
     }
     const dir = state.steer;
-    if (dir !== 0) {
+    const maxSpeed = running ? RUN_CM_PER_S : WALK_CM_PER_S;
+    const wantVx = dir * maxSpeed;
+    // Crisp, buttery acceleration (45ms) & braking (35ms) — eliminates robotic binary start/stop!
+    const accelTau = dir !== 0 ? 45 : 35;
+    p.vx += (wantVx - p.vx) * (1 - Math.exp(-dt / accelTau));
+    if (dir === 0 && Math.abs(p.vx) < 8) p.vx = 0;
+
+    if (dir !== 0 || p.vx !== 0) {
       const span = floorSpan(plate, p.at);
-      if (!span) return;
-      const x = clamp(p.at.x + dir * step, span.x0, span.x1);
-      p.target = null;
-      p.facing = dir < 0 ? -1 : 1;
-      p.running = running;
+      if (!span) {
+        p.vx = 0;
+        return;
+      }
+      const x = clamp(p.at.x + (p.vx * dt) / 1000, span.x0, span.x1);
+      if (dir !== 0) {
+        p.target = null;
+        p.facing = dir < 0 ? -1 : 1;
+        if (this.gestures.active === 0 && this.following !== p.id) this.follow(p.id);
+      }
+      p.running = running && dir !== 0;
       if (x !== p.at.x) {
         p.walkingSince ??= time;
         p.at = { x, z: p.at.z };
         this.placed = true;
       } else {
+        p.vx = 0;
         p.walkingSince = null;
         p.running = false;
       }
-      if (this.steering !== dir || this.steeringRun !== running) {
+      if (dir !== 0 && (this.steering !== dir || this.steeringRun !== running)) {
         this.steering = dir;
         this.steeringRun = running;
         state.reportWalk({ x: p.at.x, z: p.at.z, to: dir > 0 ? span.x1 : span.x0, run: running });
-        if (this.following !== p.id) this.follow(p.id);
       }
     } else if (this.steering !== 0) {
       this.steering = 0;
@@ -691,11 +714,11 @@ class BuildingScene extends Phaser.Scene {
     this.options.store.getState().setViewport(this.view, this.range);
   }
 
-  private cameraFor(target: CameraTarget): Camera {
+  private cameraFor(target: CameraTarget, dt = 16): Camera {
     const { plate } = this.options;
     if (target.kind === "whole") return wholeBuilding(this.view, plate);
     if (target.kind === "closeUp") return closeUpOn(this.view, plate, this.cam.x, this.cam.y);
-    if (target.kind === "person") return this.followCamera(target.id) ?? this.cam;
+    if (target.kind === "person") return this.followCamera(target.id, dt) ?? this.cam;
     return onRoom(this.view, plate, target.id, this.cam.zoom, this.range) ?? this.cam;
   }
 
@@ -891,13 +914,13 @@ class BuildingScene extends Phaser.Scene {
     }
   }
 
-  /** A close-up on someone, from where their character stands now (with gentle look-ahead while walking). */
-  private followCamera(id: string): Camera | null {
+  /** A close-up on someone, from where their character stands now (frame-rate-independent gentle look-ahead). */
+  private followCamera(id: string, dt = 16): Camera | null {
     const p = this.people.find((x) => x.id === id);
     if (!p) return null;
     const anchor = p.view.getAnchor();
-    const wantLead = !this.reduceMotion && p.walkingSince !== null ? p.facing * (p.running ? 110 : 55) : 0;
-    this.lookAhead += (wantLead - this.lookAhead) * 0.08;
+    const wantLead = !this.reduceMotion && p.walkingSince !== null ? p.facing * (p.running ? 76 : 38) : 0;
+    this.lookAhead += (wantLead - this.lookAhead) * (1 - Math.exp(-Math.max(1, dt) / 260));
     return closeUpOn(this.view, this.options.plate, anchor.feetX + this.lookAhead, anchor.feetY - anchor.height * 0.45);
   }
 
@@ -962,6 +985,21 @@ class BuildingScene extends Phaser.Scene {
         const at = Object.fromEntries(this.people.map((p) => [p.id, p.at]));
         const hit = personAt(plate, spot.x, spot.y, TAP_SLACK / this.cam.zoom, at);
         store.getState().select(hit);
+        // Clicking empty floor on your current level walks your detective straight there!
+        if (!hit && !this.rewinding) {
+          const meId = store.getState().me;
+          const me = meId ? this.people.find((q) => q.id === meId) : undefined;
+          if (me && !me.route) {
+            const worldX = plate.extent.x0 + spot.x / plate.pxPerCm;
+            const worldZ = plate.extent.z1 - spot.y / plate.pxPerCm;
+            const span = floorSpan(plate, me.at);
+            if (span && worldZ >= me.at.z - 40 && worldZ <= me.at.z + 240 && worldX >= span.x0 - 40 && worldX <= span.x1 + 40) {
+              const goalX = clamp(worldX, span.x0, span.x1);
+              this.walkTo(me.id, goalX, this.time.now, Math.abs(goalX - me.at.x) > 260);
+              this.follow(me.id);
+            }
+          }
+        }
       } else if (e.kind === "doubleTap") {
         // Zoomed out: dive in where you tapped. Zoomed in: back out to the whole building.
         const spot = screenToPlate(this.cam, this.view, e.x, e.y);

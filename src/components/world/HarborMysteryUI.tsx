@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { play, speak } from "@/components/game/audio/sound";
 import { cx } from "@/lib/cx";
@@ -38,60 +38,88 @@ export function HarborClueMarkers({
   nearClueId: string | null;
   onInspectClue: (clue: HarborClue) => void;
 }) {
-  const camera = useStore(store, (s) => s.camera);
-  const view = useStore(store, (s) => s.viewport);
   const rewinding = useStore(store, (s) => s.rewind.open);
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const clueRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  if (
-    rewinding ||
-    !camera ||
-    !view.w ||
-    !view.h ||
-    !Number.isFinite(camera.x) ||
-    !Number.isFinite(camera.y) ||
-    !Number.isFinite(camera.zoom) ||
-    camera.zoom <= 0
-  ) {
-    return null;
-  }
+  // Position markers with GPU-composited translate3d via store.subscribe — ZERO React re-renders while walking!
+  useLayoutEffect(() => {
+    if (rewinding) return;
+    const targetPlate = toPlate(plate, night.targetX, night.targetZ + 92);
+    const cluePlates = night.clues.map((c) => ({ id: c.id, wp: toPlate(plate, c.x, c.z) }));
+    const place = () => {
+      const { camera, viewport: view } = store.getState();
+      const valid =
+        Boolean(camera && view.w && view.h && Number.isFinite(camera.x) && Number.isFinite(camera.y) && Number.isFinite(camera.zoom) && camera.zoom > 0);
+      if (bannerRef.current) {
+        if (!valid) {
+          bannerRef.current.style.visibility = "hidden";
+        } else {
+          const tp = plateToScreen(camera, view, targetPlate.x, targetPlate.y);
+          const vis = Number.isFinite(tp.x) && Number.isFinite(tp.y) && tp.x > -140 && tp.x < view.w + 140;
+          bannerRef.current.style.visibility = vis ? "visible" : "hidden";
+          if (vis) bannerRef.current.style.transform = `translate3d(${tp.x.toFixed(1)}px, ${tp.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+      }
+      for (const { id, wp } of cluePlates) {
+        const el = clueRefs.current[id];
+        if (!el) continue;
+        if (!valid) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        const pt = plateToScreen(camera, view, wp.x, wp.y);
+        const onScreen = Number.isFinite(pt.x) && Number.isFinite(pt.y) && pt.x >= -80 && pt.x <= view.w + 80 && pt.y >= -60 && pt.y <= view.h + 60;
+        const found = foundIds.has(id);
+        const near = id === nearClueId;
+        if (!onScreen || (camera.zoom < 0.22 && !near && found)) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        el.style.visibility = "visible";
+        el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    };
+    place();
+    return store.subscribe((s, prev) => {
+      if (s.camera !== prev.camera || s.viewport !== prev.viewport) place();
+    });
+  }, [plate, store, night, foundIds, nearClueId, rewinding]);
 
-  const targetPt = plateToScreen(camera, view, ...Object.values(toPlate(plate, night.targetX, night.targetZ + 92)) as [number, number]);
+  if (rewinding) return null;
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       {/* Unmistakable Crime Scene Ribbon over tonight's target room so players know where to start in half a second! */}
-      {Number.isFinite(targetPt.x) && Number.isFinite(targetPt.y) && targetPt.x > -140 && targetPt.x < view.w + 140 && (
-        <div
-          style={{ left: targetPt.x, top: targetPt.y }}
-          className="pointer-events-none absolute -translate-x-1/2 -translate-y-full flex items-center gap-1.5 rounded-full border-[2.5px] border-ink bg-[#F5C542] px-3 py-0.5 text-[11px] font-black tracking-wider text-ink uppercase shadow-pop-sm"
-        >
-          <span className="inline-block size-2 animate-ping rounded-full bg-coral" />
-          <span>{night.missingIcon} Crime Scene</span>
-        </div>
-      )}
+      <div
+        ref={bannerRef}
+        style={{ visibility: "hidden" }}
+        className="pointer-events-none absolute top-0 left-0 will-change-transform flex items-center gap-1.5 rounded-full border-[2.5px] border-ink bg-[#F5C542] px-3 py-0.5 text-[11px] font-black tracking-wider text-ink uppercase shadow-pop-sm"
+      >
+        <span className="inline-block size-2 animate-ping rounded-full bg-coral" />
+        <span>{night.missingIcon} Crime Scene</span>
+      </div>
 
       {/* 5 Picture-Led Physical Clues placed across the 4 buildings & rainy street */}
       {night.clues.map((clue) => {
-        const wp = toPlate(plate, clue.x, clue.z);
-        const pt = plateToScreen(camera, view, wp.x, wp.y);
-        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
-        if (pt.x < -80 || pt.x > view.w + 80 || pt.y < -60 || pt.y > view.h + 60) return null;
         const found = foundIds.has(clue.id);
         const near = clue.id === nearClueId;
-        if (camera.zoom < 0.22 && !near && found) return null;
         return (
           <button
             key={clue.id}
+            ref={(el) => {
+              clueRefs.current[clue.id] = el;
+            }}
             type="button"
             onClick={() => onInspectClue(clue)}
-            style={{ left: pt.x, top: pt.y }}
+            style={{ visibility: "hidden" }}
             className={cx(
-              "pointer-events-auto absolute -translate-x-1/2 -translate-y-full flex items-center gap-1.5 rounded-full border-[2.5px] border-ink px-2.5 py-1 text-xs font-black shadow-pop-sm transition cursor-pointer",
+              "pointer-events-auto absolute top-0 left-0 will-change-transform flex items-center gap-1.5 rounded-full border-[2.5px] border-ink px-2.5 py-1 text-xs font-black shadow-pop-sm cursor-pointer",
               found
                 ? "bg-[#1a2c2b]/90 text-[#86f2c7] hover:bg-[#23403e]"
                 : near
-                  ? "scale-105 bg-mustard text-ink animate-bounce"
-                  : "bg-[#FFF6DA] text-ink hover:scale-105 hover:bg-mustard",
+                  ? "bg-mustard text-ink"
+                  : "bg-[#FFF6DA] text-ink hover:bg-mustard",
             )}
           >
             <span>{found ? "✓" : clue.icon}</span>

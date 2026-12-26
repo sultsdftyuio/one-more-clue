@@ -213,19 +213,19 @@ export class SpriteCharacterView implements CharacterView {
     this.grow += (wantGrow - this.grow) * ease;
 
     if (isWalking !== this.wasWalking) {
-      this.squashVel += isWalking ? 1.55 : this.prevRunning ? -2.4 : -1.85;
+      this.squashVel += isWalking ? 1.15 : this.prevRunning ? -1.9 : -1.35;
       if (!isWalking && this.prevRunning) this.sprintBraked = true;
       this.wasWalking = isWalking;
     }
     this.prevRunning = isWalking && isRunning;
 
     if (this.facing !== this.lastFacing) {
-      this.squashVel -= 1.25;
+      this.squashVel -= 0.95;
       this.lastFacing = this.facing;
     }
-    const sec = Math.min(dtMs, 50) / 1000;
-    this.squashVel += (-260 * this.squash - 18 * this.squashVel) * sec;
-    this.squash = clamp(this.squash + this.squashVel * sec, -0.14, 0.14);
+    const sec = Math.min(dtMs, 40) / 1000;
+    this.squashVel += (-240 * this.squash - 24 * this.squashVel) * sec;
+    this.squash = clamp(this.squash + this.squashVel * sec, -0.11, 0.11);
 
     // Layer locomotion / emote / idle / talking / mood-hop motion cleanly.
     let dxPx = 0;

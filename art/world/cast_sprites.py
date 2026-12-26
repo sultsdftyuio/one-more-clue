@@ -30,6 +30,7 @@ from PIL import Image  # noqa: E402
 from detectives import GROUND as DET_GROUND, HIPS as DET_HIPS, detective, dip, leg_points  # noqa: E402
 from omc_art.cast import CASTS  # noqa: E402
 from omc_art.cast import base  # noqa: E402
+from omc_art.cast.nitw_cast import render_nitw_tile  # noqa: E402
 from omc_art.paint import fill, pen  # noqa: E402
 from omc_art.palette import INK  # noqa: E402
 from omc_art.post import sticker  # noqa: E402
@@ -48,6 +49,7 @@ CASE_SUSPECTS = {
     "case-002": ("c002", {"vince": "c002-vince", "tess": "c002-tess", "gus": "c002-gus", "darla": "c002-darla"}),
     "case-003": ("c003", {"amelie": "c003-amelie", "bertrand": "c003-bertrand", "olu": "c003-olu", "ruth": "c003-ruth"}),
     "case-004": ("c004", {"otto": "c004-otto", "lily": "c004-lily", "reginald": "c004-reginald", "greta": "c004-greta"}),
+    "harbor": ("harbor", {"marco": "harbor-marco", "arthur": "harbor-arthur", "nora": "harbor-nora", "clara": "harbor-clara"}),
 }
 SUSPECTS = CASE_SUSPECTS["case-001"][1]
 DETECTIVES = {
@@ -100,6 +102,18 @@ def suspect(ch, mood, step=None) -> Image.Image:
 
 def frames(case_id="case-001"):
     """(character, pose, picture) in atlas order."""
+    if case_id == "harbor":
+        _, suspects = CASE_SUSPECTS[case_id]
+        for pid in suspects:
+            for mood in MOODS:
+                yield pid, mood, render_nitw_tile(pid, mood)
+            for step in STEPS:
+                yield pid, f"walk-{step}", render_nitw_tile(pid, "idle", step)
+        for pid in DETECTIVES:
+            yield pid, "idle", render_nitw_tile(pid, "idle")
+            for step in STEPS:
+                yield pid, f"walk-{step}", render_nitw_tile(pid, "idle", step)
+        return
     cast_key, suspects = CASE_SUSPECTS[case_id]
     cast = {ch.key: ch for ch in CASTS[cast_key]}
     for pid, key in suspects.items():

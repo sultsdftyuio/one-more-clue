@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ButtonLink } from "@/components/ui/Button";
 import { trackEvent } from "@/lib/analytics";
-import { earnedTitlesFor, pressReviewFor } from "@/lib/game/credits";
+import { earnedTitlesFor, frontPageShareText, pressReviewFor, type EarnedCredit } from "@/lib/game/credits";
 import type { PlayerView } from "@/lib/game/engine";
 import type { Beat } from "@/lib/game/types";
 import { CONFESSES } from "@/lib/game/voice";
@@ -80,8 +80,7 @@ function TeamChain({ view }: { view: PlayerView }) {
  * Tonight's Detectives: rolling / staggered cast credits giving every teammate their own
  * earned honorific from the moves they made during the investigation.
  */
-function CastCredits({ view }: { view: PlayerView }) {
-  const credits = useMemo(() => earnedTitlesFor(view), [view]);
+function CastCredits({ view, credits }: { view: PlayerView; credits: EarnedCredit[] }) {
   return (
     <section aria-label="Tonight's detectives" className="rounded-[2rem] border-[3px] border-ink bg-[#111526] p-5 text-cream shadow-card sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/10 pb-3">
@@ -125,6 +124,7 @@ function CastCredits({ view }: { view: PlayerView }) {
 
 export function Reveal({ view, act, busy, world = false }: { view: PlayerView; act: Act; busy: boolean; world?: boolean }) {
   const [showAll, setShowAll] = useState(false);
+  const [shareState, setShareState] = useState<"idle" | "copied" | "shared">("idle");
   const outcome = view.outcome!;
   const solution = view.solution!;
   const culprit = view.case.suspects.find((s) => s.id === solution.culprit)!;
@@ -132,6 +132,8 @@ export function Reveal({ view, act, busy, world = false }: { view: PlayerView; a
   const accused = view.case.suspects.find((s) => s.id === report?.suspectId);
   const headline = HEADLINES[outcome.kind];
   const press = pressReviewFor(outcome, culprit.name, accused?.name);
+  const credits = useMemo(() => earnedTitlesFor(view), [view]);
+  const myCredit = credits.find((c) => c.playerId === view.me.id);
   const game = useMemo(() => ({ view, act, busy, open: () => undefined }), [view, act, busy]);
 
   // The confession plays once per device, with a sting; then the morning paper & credits.
@@ -194,6 +196,42 @@ export function Reveal({ view, act, busy, world = false }: { view: PlayerView; a
   ];
 
   const solved = outcome.kind === "solved";
+
+  async function shareFrontPage() {
+    const minutes = view.startedAt ? Math.max(1, Math.round((outcome.at - view.startedAt) / 60000)) : null;
+    const url = `${window.location.origin}/?ref=share`;
+    const payload = frontPageShareText({
+      caseCode: view.case.code,
+      caseTitle: view.case.title,
+      outcome,
+      minutes,
+      players: view.players.length,
+      hintsUsed: view.hintsUsed,
+      myTitle: myCredit?.title,
+      url,
+    });
+    const method = "share" in navigator ? "native" : "copy";
+    trackEvent("share_clicked", {
+      place: "reveal",
+      case: view.case.id,
+      outcome: outcome.kind,
+      stars: outcome.score.stars,
+      method,
+    });
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: payload.title, text: payload.text, url });
+        setShareState("shared");
+        window.setTimeout(() => setShareState("idle"), 2400);
+        return;
+      }
+      await navigator.clipboard.writeText(payload.full);
+      setShareState("copied");
+      window.setTimeout(() => setShareState("idle"), 2400);
+    } catch {
+      // User dismissed share sheet or clipboard was blocked; fail quietly.
+    }
+  }
 
   return (
     <GameProvider value={game}>
@@ -278,10 +316,31 @@ export function Reveal({ view, act, busy, world = false }: { view: PlayerView; a
               </div>
             </div>
           </div>
+
+          {/* Share our front page bar */}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink/20 pt-4">
+            <p className="text-xs font-extrabold text-ink/65">
+              Spoiler-free summary — never gives away the culprit.
+            </p>
+            <button
+              type="button"
+              onClick={shareFrontPage}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-full border-[3px] border-ink bg-mustard px-5 py-2.5 font-display text-base text-ink shadow-pop-sm transition-transform hover:-translate-y-0.5 active:translate-y-0"
+            >
+              <Icon name={shareState === "idle" ? "share" : "check"} className="size-4" />
+              <span aria-live="polite">
+                {shareState === "copied"
+                  ? "Front page copied!"
+                  : shareState === "shared"
+                    ? "Front page shared!"
+                    : "Share our front page"}
+              </span>
+            </button>
+          </div>
         </article>
 
         {/* Rolling / Staggered Detective Credits with Earned Titles */}
-        <CastCredits view={view} />
+        <CastCredits view={view} credits={credits} />
 
         {outcome.kind !== "gaveUp" && outcome.kind !== "tooLate" && (
           <Panel title="Star breakdown">

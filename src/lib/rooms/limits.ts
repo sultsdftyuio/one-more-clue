@@ -11,6 +11,7 @@ const RULES = {
   act: [120, "1 m"],
   live: [40, "10 m"],
   feedback: [6, "10 m"],
+  funnel: [60, "1 m"],
 } satisfies Record<string, [number, Window]>;
 
 export type Bucket = keyof typeof RULES;

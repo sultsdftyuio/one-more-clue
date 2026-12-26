@@ -39,6 +39,26 @@ import case004Cast1 from "@/assets/world/case-004/cast-1.webp";
 import case004LoungeTable from "@/assets/world/case-004/front/lounge-table.webp";
 import case004BootBench from "@/assets/world/case-004/front/boot-bench.webp";
 import case004BoilerDesk from "@/assets/world/case-004/front/boiler-desk.webp";
+import harborPlate0 from "@/assets/world/harbor/plate-0.webp";
+import harborPlate1 from "@/assets/world/harbor/plate-1.webp";
+import harborPlateMap from "@/assets/world/harbor/plate-map.webp";
+import harborAlleyLamp from "@/assets/world/harbor/front/alley-lamp.webp";
+import harborPierLamp from "@/assets/world/harbor/front/pier-lamp.webp";
+import harborStudioConsole from "@/assets/world/harbor/front/studio-console.webp";
+import harborHaldenDesk from "@/assets/world/harbor/front/halden-desk.webp";
+import harborBakeryCounter from "@/assets/world/harbor/front/bakery-counter.webp";
+import harborAntiquesCounter from "@/assets/world/harbor/front/antiques-counter.webp";
+import nitwPlate0 from "@/assets/world/harbor/nitw-plate-0.webp";
+import nitwPlate1 from "@/assets/world/harbor/nitw-plate-1.webp";
+import nitwPlateMap from "@/assets/world/harbor/nitw-plate-map.webp";
+import nitwAlleyLamp from "@/assets/world/harbor/nitw-front/alley-lamp.webp";
+import nitwPierLamp from "@/assets/world/harbor/nitw-front/pier-lamp.webp";
+import nitwStudioConsole from "@/assets/world/harbor/nitw-front/studio-console.webp";
+import nitwHaldenDesk from "@/assets/world/harbor/nitw-front/halden-desk.webp";
+import nitwBakeryCounter from "@/assets/world/harbor/nitw-front/bakery-counter.webp";
+import nitwAntiquesCounter from "@/assets/world/harbor/nitw-front/antiques-counter.webp";
+import harborCast0 from "@/assets/world/harbor/cast-0.webp";
+import harborCast1 from "@/assets/world/harbor/cast-1.webp";
 import type { WorldArt } from "./scene";
 
 const ART: Record<string, WorldArt> = {
@@ -88,6 +108,32 @@ const ART: Record<string, WorldArt> = {
       "lounge-table": case004LoungeTable.src,
       "boot-bench": case004BootBench.src,
       "boiler-desk": case004BoilerDesk.src,
+    },
+  },
+  harbor: {
+    plates: [harborPlate0.src, harborPlate1.src],
+    plateMap: harborPlateMap.src,
+    sheets: [harborCast0.src, harborCast1.src],
+    occluders: {
+      "alley-lamp": harborAlleyLamp.src,
+      "pier-lamp": harborPierLamp.src,
+      "studio-console": harborStudioConsole.src,
+      "halden-desk": harborHaldenDesk.src,
+      "bakery-counter": harborBakeryCounter.src,
+      "antiques-counter": harborAntiquesCounter.src,
+    },
+  },
+  "harbor-nitw": {
+    plates: [nitwPlate0.src, nitwPlate1.src],
+    plateMap: nitwPlateMap.src,
+    sheets: [harborCast0.src, harborCast1.src],
+    occluders: {
+      "alley-lamp": nitwAlleyLamp.src,
+      "pier-lamp": nitwPierLamp.src,
+      "studio-console": nitwStudioConsole.src,
+      "halden-desk": nitwHaldenDesk.src,
+      "bakery-counter": nitwBakeryCounter.src,
+      "antiques-counter": nitwAntiquesCounter.src,
     },
   },
 };

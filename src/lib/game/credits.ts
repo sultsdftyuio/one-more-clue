@@ -195,3 +195,50 @@ export function pressReviewFor(outcome: OutcomeView, culpritName: string, accuse
     quote: "Every clue laid bare in the morning file.",
   };
 }
+
+export type ShareSummaryInput = {
+  caseCode: string;
+  caseTitle: string;
+  outcome: OutcomeView;
+  minutes: number | null;
+  players: number;
+  hintsUsed: number;
+  myTitle?: string;
+  url: string;
+};
+
+const SHARE_VERDICT: Record<OutcomeView["kind"], string> = {
+  solved: "Case closed",
+  walkedOut: "Culprit walked out",
+  wrong: "Accused the wrong suspect",
+  tooLate: "Out of time before dawn",
+  gaveUp: "Cold case",
+};
+
+/**
+ * Spoiler-free shareable front-page summary for WhatsApp, Discord, X, etc.
+ * Never includes the culprit's name or motive so friends can still play.
+ */
+export function frontPageShareText(input: ShareSummaryInput): { title: string; text: string; full: string } {
+  const stars = Math.max(0, Math.min(5, Math.round(input.outcome.score.stars)));
+  const bar = "★".repeat(stars) + "☆".repeat(5 - stars);
+  const verdict = SHARE_VERDICT[input.outcome.kind];
+  const timing = input.minutes && input.outcome.kind === "solved" ? ` in ${input.minutes} min` : "";
+  const details = [
+    `Squad of ${input.players}`,
+    `Hints: ${input.hintsUsed}`,
+    ...(input.myTitle ? [`My title: ${input.myTitle}`] : []),
+  ].join(" · ");
+
+  const title = `The Morning Clue — ${input.caseCode}: ${input.caseTitle}`;
+  const text = [
+    `📰 ${title}`,
+    `${bar} (${stars}/5) · ${verdict}${timing}`,
+    details,
+    input.outcome.kind === "solved"
+      ? "Can your crew beat our score? Play free in the browser:"
+      : "Think your crew can crack it? Play free in the browser:",
+  ].join("\n");
+
+  return { title, text, full: `${text}\n${input.url}` };
+}

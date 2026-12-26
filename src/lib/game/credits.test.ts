@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { case001 } from "../../data/cases/case-001.ts";
-import { earnedTitlesFor, pressReviewFor } from "./credits.ts";
+import { earnedTitlesFor, frontPageShareText, pressReviewFor } from "./credits.ts";
 import type { VisibleEvidence } from "./engine.ts";
 
 const stubEvidence = (id: string, source: VisibleEvidence["source"], foundBy: string): VisibleEvidence => ({
@@ -74,4 +74,33 @@ test("pressReviewFor writes a fitting newspaper headline and verdict for each en
   );
   assert.ok(wrong.dek.includes("Ozzy Reyes"));
   assert.equal(wrong.stamp, "Wrong suspect");
+});
+
+test("frontPageShareText formats a spoiler-free share card with stars, timing, title and tracked link", () => {
+  const solved = frontPageShareText({
+    caseCode: "Case 001",
+    caseTitle: "The Last Message",
+    outcome: { kind: "solved", at: 1000, score: { stars: 5, culprit: true, motive: true, evidence: true, sharp: true } },
+    minutes: 18,
+    players: 4,
+    hintsUsed: 0,
+    myTitle: "Story Breaker",
+    url: "https://www.playonemoreclue.com/?ref=share",
+  });
+  assert.ok(solved.full.includes("★★★★★ (5/5) · Case closed in 18 min"));
+  assert.ok(solved.full.includes("Squad of 4 · Hints: 0 · My title: Story Breaker"));
+  assert.ok(solved.full.includes("https://www.playonemoreclue.com/?ref=share"));
+  assert.ok(!solved.full.toLowerCase().includes("rena"), "never spoils the culprit");
+
+  const lost = frontPageShareText({
+    caseCode: "Case 001",
+    caseTitle: "The Last Message",
+    outcome: { kind: "walkedOut", at: 1000, score: { stars: 2, culprit: true, motive: false, evidence: false, sharp: false } },
+    minutes: 22,
+    players: 2,
+    hintsUsed: 1,
+    url: "https://www.playonemoreclue.com/?ref=share",
+  });
+  assert.ok(lost.full.includes("★★☆☆☆ (2/5) · Culprit walked out"));
+  assert.ok(lost.full.includes("Think your crew can crack it?"));
 });

@@ -30,6 +30,7 @@ import { SideJob } from "./jobs/SideJob";
 import { LightsOut, WorldGlow, WorldJobs } from "./WorldJobs";
 import type { SideJobView } from "@/lib/game/helps";
 import { WorldPings } from "./WorldPings";
+import { WorldEmoteBubbles, WorldEmoteControls, WorldRoomBanner, type EmotePreset } from "./WorldEmotes";
 import { RewindOverlay, RewindScreen } from "./WorldRewind";
 import { usePresence } from "./usePresence";
 import { WorldSpots } from "./WorldSpots";
@@ -264,7 +265,29 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
     if (presence.current) presence.current.flash(room);
     else s.addFlash({ room, by: view?.me.id ?? "", at: Date.now() });
   };
-  const roleButtons = view?.me.abilities.includes("inspect") ? <IconButton icon="bolt" label="Flash: light up this room for everyone" onClick={flash} /> : null;
+  const sendEmote = (preset: EmotePreset) => {
+    if (!mine) return;
+    if (presence.current) presence.current.emote(preset.icon, preset.label);
+    else store.getState().addEmote({ by: view?.me.id ?? "", sticker: mine, icon: preset.icon, label: preset.label, anim: preset.anim, at: Date.now() });
+  };
+  const pingHere = () => {
+    if (!plate || !mine) return;
+    const s = store.getState();
+    const me = plate.people.find((p) => p.id === mine);
+    const at = s.positions[mine] ?? me;
+    if (!at) return;
+    const room = roomAt(plate, at.x, at.z);
+    const roomName = plate.rooms.find((r) => r.id === room)?.name;
+    const note = roomName ? `Come to ${roomName}!` : "Come here!";
+    if (presence.current) presence.current.pingHere(note);
+    else s.addPing({ by: view?.me.id ?? "", spot: null, x: at.x, z: at.z + 75, at: Date.now(), note });
+  };
+  const roleButtons = (
+    <>
+      {view?.me.abilities.includes("inspect") && <IconButton icon="bolt" label="Flash: light up this room for everyone" onClick={flash} />}
+      <WorldEmoteControls onEmote={sendEmote} onPingHere={pingHere} disabled={!mine || !!tool || !!job || !!spot || !!panel} />
+    </>
+  );
 
   const theme = themeOf(view?.case.theme);
 
@@ -287,6 +310,8 @@ export function WorldRoom({ code, caseId }: { code: string; caseId: string }) {
           <WorldFlash plate={plate} />
           {view && <WorldThenNow plate={plate} view={view} onShoot={() => setTool({ kind: "camera" })} />}
           <WorldPings plate={plate} view={view} />
+          <WorldEmoteBubbles plate={plate} view={view} stickers={stickers} />
+          <WorldRoomBanner plate={plate} mine={mine} />
           {view && <WorldJobs plate={plate} view={view} onOpen={setJob} />}
           {view && <WorldSpots plate={plate} view={view} onOpen={setSpot} onPing={(s) => presence.current?.ping(s)} />}
           <WorldRoomTags plate={plate} />

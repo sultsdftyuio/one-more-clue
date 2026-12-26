@@ -15,7 +15,33 @@ from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter
+
+try:
+    from scipy.ndimage import gaussian_filter
+except ImportError:
+    def _blur1d(arr: np.ndarray, sigma: float, axis: int) -> np.ndarray:
+        rad = max(1, int(round(sigma * 3.0)))
+        x = np.arange(-rad, rad + 1, dtype=np.float32)
+        k = np.exp(-0.5 * (x / sigma) ** 2)
+        k /= k.sum()
+        pad = [(0, 0)] * arr.ndim
+        pad[axis] = (rad, rad)
+        padded = np.pad(arr, pad, mode="edge")
+        out = np.zeros_like(arr, dtype=np.float32)
+        for i, w in enumerate(k):
+            sl = [slice(None)] * arr.ndim
+            sl[axis] = slice(i, i + arr.shape[axis])
+            out += padded[tuple(sl)] * w
+        return out
+
+    def gaussian_filter(arr: np.ndarray, sigma):
+        """Pure-numpy separable float32 Gaussian blur fallback when scipy is not installed."""
+        sigmas = sigma if isinstance(sigma, (tuple, list)) else (sigma,) * arr.ndim
+        out = arr.astype(np.float32, copy=False)
+        for ax, s in enumerate(sigmas):
+            if float(s) > 0.05:
+                out = _blur1d(out, float(s), ax)
+        return out
 
 
 @dataclass

@@ -46,10 +46,13 @@ export type CursorMessage = { k: "cursor"; id: string; m: number | null; f: bool
 /** The Photographer's flash (W5.1): a room lit up for a moment on every phone. */
 export type FlashMessage = { k: "flash"; id: string; r: string };
 
+/** A quick reaction sticker popped over a detective's head on every phone. */
+export type EmoteMessage = { k: "emote"; id: string; e: string; l?: string };
+
 /** Lab only: one tap starts a timed walk on every phone, so round trips get measured both ways. */
 export type TestMessage = { k: "test"; id: string; seconds: number };
 
-export type PresenceMessage = PosMessage | StatusMessage | PingMessage | HelloMessage | CursorMessage | FlashMessage | TestMessage;
+export type PresenceMessage = PosMessage | StatusMessage | PingMessage | HelloMessage | CursorMessage | FlashMessage | EmoteMessage | TestMessage;
 
 /** Who is on the channel, as presence reports it (Supabase), or as hellos report it (LiveKit). */
 export type Member = { id: string; name: string; x: number; r: string; s: string; z?: number };

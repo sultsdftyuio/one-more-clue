@@ -9,6 +9,7 @@ npm run dev        # http://localhost:3000
 npm run build      # production build (stop the dev server first: they share .next)
 npm run art:sync   # copy regenerated art into the app
 npm test           # game engine tests
+npm run funnel     # daily + per-source (?ref=...) funnel counters (add -- --live for production Redis)
 ```
 
 ## The game

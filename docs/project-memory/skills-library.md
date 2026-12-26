@@ -1,0 +1,28 @@
+---
+name: skills-library
+description: "Which GitHub skills are active in this project, where the rest are kept, and why they aren't all on"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 31070fa3-cb54-4c9b-9a35-c4f9923cd21e
+  modified: 2026-11-06T21:11:35.368Z
+---
+
+2026-10-30: the user asked to install all the skill repos we discussed. 270 skills from seven repos are in `.agents/library/` (18 MB, untracked, `SOURCES.md` lists repo and commit). 24 of them are active in `.claude/skills/`, alongside the two Upstash skills that were already there: all 11 from Lagunaswift/GameDevelopmentAudit, `systematic-debugging` and `verification-before-completion` (obra/superpowers), `webapp-testing` and `frontend-design` (anthropics/skills), `vercel-composition-patterns` and `vercel-react-view-transitions` (vercel-labs/agent-skills), five marketing skills from kostja94/marketing-skills, and `text-to-speech` and `sound-effects` from elevenlabs/skills (these two need an API key).
+
+**Why:** every active skill's description loads in every session and the list was already overflowing, with Vercel's skills showing no description. Some would also take over: `using-superpowers` and `brainstorming` (the user said not to repeat asking questions), `academy-guide` and `discernment-nudge` fire on every answer, and `make-game`, `quick-game` and `viral-game` could trigger on the word "game".
+**How to apply:** to turn one on, copy its folder from the library into `.claude/skills/`; it shows up in the running session. Keep the superpowers session-start hook off. `webapp-testing` needs Python Playwright, which isn't installed. `web-design-guidelines` stays off because it fetches its instructions from the web on every run. `promo-video` and `record-promo` only suit Phaser games. The marketing skills' statistics are unsourced. Skills are local and untracked, so they aren't in git. Related: [[playtest-status]], [[cinematics]]
+
+Video skills (2026-11-01): copied from `video-motion-lab-arcli` at the user's request. All 47 are on in `one-more-clue-videos/.claude/skills/`, on the user's request on 2026-11-01: the 15 Arcli uses plus 32 from its repos. `skills-library/` there keeps the originals. Two collections had a `vox-explainer`; the HyperFrames one is renamed `vox-explainer-hyperframes`. Both folders are git-ignored. Case films stay in Python there; Remotion isn't installed. Related: [[social-posting]]
+
+2026-11-07, for building the website (user asked): added addyosmani/web-quality-skills and supabase/agent-skills to the library, and turned on `web-quality-audit`, `performance`, `accessibility` (Addy) and `supabase-postgres-best-practices`. Left off: Addy's `seo`, `core-web-vitals`, `best-practices` (the audit links to them, so those links point nowhere), and Supabase's `supabase` (its description fires on any Supabase task). `vercel-optimize` (vercel-labs, already in the library) was recommended but not turned on. The audit's `scripts/analyze.sh` needs jq, which isn't installed; the built-in browser does the live checks instead.
+
+2026-11-07, for production, security and better code (user asked): added addyosmani/agent-skills, openai/skills, trailofbits/skills, getsentry/skills and forrestchang/andrej-karpathy-skills to the library and turned on `shipping-and-launch`, `observability-and-instrumentation`, `security-and-hardening` (Addy; their shared checklists copied to `.claude/references/` so the `../../references` links work), `security-threat-model`, `security-best-practices` (OpenAI, run only on request), `supply-chain-risk-auditor` (Trail of Bits; runs via uv, uses the gh login, calls npm/OSV/deps.dev/GitHub), `secret-serialization` (Sentry) and `karpathy-guidelines`. Skipped: Caveman (now an installer + gateway product), Matt Pocock's "grill me" skills, Sentry's `security-review` (name clash with the built-in).
+
+2026-11-07, for design (user asked): added jakubkrehel/skills to the library and turned on `better-interface` (the full review; it needs all six area skills or marks areas "Not reviewed"), `better-accessibility`, `better-layout`, `better-writing`, `better-typography`, `better-colors`, `better-ui`, and `interface-review` (user-invoked only, `/interface-review`). Its rule is "evidence, not taste", so it suits the hand-drawn art direction. Skipped: pbakaus/impeccable (one huge skill that claims all frontend work, with page-injecting scripts), ui-ux-pro-max (shadcn-based, outside AI image services), taste-skill (corporate look). These are rulebooks that can't see the page, so pair them with the built-in browser.
+
+To check a new repo before installing: `bash .agents/tools/vet.sh owner/repo` downloads its text files only (game-creator: 43s down to 3s, 212 MB down to 7 MB) and scans them in seconds. Read in full only what will go active, and keep full reads for small unknown repos.
+
+2026-11-20: official agent skills now exist for PixiJS v8 (`pixijs/pixijs-skills`) and GSAP (`greensock/gsap-skills`), both installed with `/plugin marketplace add <repo>`; none official for Rive or Motion. PixiJS also serves https://pixijs.com/llms-full.txt. Neither is installed; vet with vet.sh when PixiJS work starts ([[animation-overhaul]]). The claude.ai skill catalog had nothing extra for animation.
+
+2026-11-20 (Phaser chosen): Phaser publishes official Phaser 4 agent skills in its own repo `phaserjs/phaser` (animations, cameras, input, physics, tweens, filters, tilemaps, particles, setup, v3-to-v4 migration), installed per listings with `npx skills add phaserjs/phaser`. Not installed yet; vet first. The library's game-creator `phaser` skill targets Phaser 3, so leave it off; its `record-promo` and `promo-video` suit Phaser games once one exists ([[animation-overhaul]]).

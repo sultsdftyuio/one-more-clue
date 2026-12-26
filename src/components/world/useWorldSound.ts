@@ -20,7 +20,7 @@ function toneOf(plate: WorldPlate, room: string | null, zoomedOut: boolean, rain
   if (zoomedOut || !room) return { rain: 0.55 * rain, muffle: 0.45, hum: 0.2 };
   const kind = plate.rooms.find((r) => r.id === room);
   if (!kind) return { rain: 0.4 * rain, muffle: 0.6, hum: 0.2 };
-  if (room === "outside") return { rain: 1 * rain, muffle: 0, hum: 0 };
+  if (room === "outside" || room === "alley" || room === "pier" || room === "lane") return { rain: 1 * rain, muffle: 0, hum: 0 };
   // Lab 4 has its servers and LEDs; the dark maker space its printers ticking over.
   const hum = room === "lab4" ? 0.8 : room === "maker" ? 0.6 : 0.3;
   return { rain: 0.35 * rain, muffle: 0.85, hum };
@@ -88,22 +88,10 @@ export function useWorldSound(store: WorldStore, plate: WorldPlate | null, view:
     });
   }, [store, plate]);
 
-  // Footsteps for your own detective, and a chime for a teammate's ping.
+  // Chime for teammates' pings (surface-aware dry/wet footsteps are played in scene.ts synced to the walk stride).
   useEffect(() => {
-    let lastStep = 0;
     let lastPing = 0;
     return store.subscribe((s, prev) => {
-      const me = s.me;
-      if (me && s.positions !== prev.positions && s.positions[me] && prev.positions[me]) {
-        const a = s.positions[me];
-        const b = prev.positions[me];
-        const now = performance.now();
-        const gap = s.run ? RUN_AUDIO_MS : STEP_MS;
-        if ((a.x !== b.x || a.z !== b.z) && now - lastStep > gap) {
-          lastStep = now;
-          play("step");
-        }
-      }
       if (s.pings !== prev.pings) {
         const newest = s.pings.at(-1);
         if (newest && newest.at > lastPing && newest.by !== s.view?.me.id) {

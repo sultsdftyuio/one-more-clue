@@ -101,3 +101,41 @@ test("the rewind: the Archivist's slider pulls everyone's along, and a freeze lo
   assert.deepEqual(s().cursor, { minute: 30, frozen: true, n: 2 });
   assert.equal(s().rewind.frozenBy, "p1");
 });
+
+test("emotes replace the same character's active bubble, expire stale ones, and emit sparkle bursts", () => {
+  const store = createWorldStore();
+  const s = () => store.getState();
+
+  s().addEmote({ by: "p1", sticker: "sam", icon: "👋", label: "Hey!", at: 1000 });
+  s().addEmote({ by: "p2", sticker: "mei", icon: "🔍", label: "Clue!", at: 1500 });
+  assert.equal(s().emotes.length, 2);
+  assert.equal(s().bursts.length, 2);
+
+  // Same sticker replaces its own previous emote cleanly while keeping the teammate's.
+  s().addEmote({ by: "p1", sticker: "sam", icon: "🤨", label: "Sus...", at: 2000 });
+  assert.deepEqual(
+    s().emotes.map((e) => [e.sticker, e.label]),
+    [
+      ["mei", "Clue!"],
+      ["sam", "Sus..."],
+    ],
+  );
+
+  // Later emote prunes expired bubbles (>= 3600ms) and expired bursts (>= 1400ms).
+  s().addEmote({ by: "p3", sticker: "ali", icon: "🎉", label: "Nailed it!", at: 6000 });
+  assert.deepEqual(
+    s().emotes.map((e) => e.sticker),
+    ["ali"],
+  );
+  assert.deepEqual(
+    s().bursts.map((b) => b.sticker),
+    ["ali"],
+  );
+
+  // Explicit bursts prune bursts older than 1400ms.
+  s().addBurst({ sticker: "jo", color: 0xffd166, at: 7500 });
+  assert.deepEqual(
+    s().bursts.map((b) => b.sticker),
+    ["jo"],
+  );
+});

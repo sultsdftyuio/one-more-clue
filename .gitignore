@@ -23,6 +23,7 @@
 
 # misc
 .DS_Store
+desktop.ini
 *.pem
 
 # debug
@@ -49,6 +50,8 @@ __pycache__/
 .venv-voice/
 .venv-kaggle/
 # rendered films and narrator takes (the finished film is copied into public/)
+art/out/cast/
+art/out/cinema/
 art/out/lab/
 art/out/photos/
 art/out/voices/
@@ -62,6 +65,7 @@ art/world/*.png
 
 # local tool settings
 .claude/settings.local.json
+.agents/library/
 
 # Supabase CLI
 supabase/.temp/

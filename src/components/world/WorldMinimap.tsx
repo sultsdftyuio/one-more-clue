@@ -38,6 +38,8 @@ export function WorldMinimap({
   );
   const frame = useRef<HTMLDivElement>(null);
   const pings = useWorld((s) => s.pings);
+  const litKey = useWorld((s) => (s.view?.phase === "investigation" ? s.view.helps.lit.join("|") : ""));
+  const litRooms = litKey ? litKey.split("|") : [];
   const rooms = useRef(new Map<string, HTMLButtonElement>());
   const dots = useRef(new Map<string, HTMLSpanElement>());
   const height = Math.round((WIDTH * plate.size.h) / plate.size.w);
@@ -89,6 +91,7 @@ export function WorldMinimap({
       {plate.rooms.map((room) => {
         const a = pct(room.x0, room.z1);
         const b = pct(room.x1, room.z0);
+        const lit = litRooms.includes(room.id);
         return (
           <button
             key={room.id}
@@ -97,9 +100,13 @@ export function WorldMinimap({
               else rooms.current.delete(room.id);
             }}
             type="button"
-            aria-label={`Show ${room.name}`}
+            aria-label={lit ? `Show ${room.name} (lit: something here)` : `Show ${room.name}`}
             onClick={() => look({ kind: "room", id: room.id })}
-            className="absolute rounded-[3px] border border-cream/25 transition-colors hover:border-cream/80 data-[here=true]:border-mustard data-[here=true]:bg-mustard/15"
+            className={
+              lit
+                ? "absolute animate-pulse rounded-[3px] border border-mustard bg-mustard/25 transition-colors hover:border-cream/90 data-[here=true]:border-mustard data-[here=true]:bg-mustard/35"
+                : "absolute rounded-[3px] border border-cream/25 transition-colors hover:border-cream/80 data-[here=true]:border-mustard data-[here=true]:bg-mustard/15"
+            }
             style={{
               left: a.left,
               top: a.top,
@@ -122,8 +129,10 @@ export function WorldMinimap({
             aria-hidden="true"
             className={
               me
-                ? "pointer-events-none absolute size-2.5 -translate-1/2 rounded-full border-2 border-ink bg-mustard"
-                : "pointer-events-none absolute size-1.5 -translate-1/2 rounded-full bg-cream/85"
+                ? "pointer-events-none absolute size-2.5 -translate-1/2 rounded-full border-2 border-ink bg-mustard shadow-[0_0_6px_rgba(242,179,61,0.9)]"
+                : person.detective
+                  ? "pointer-events-none absolute size-2 -translate-1/2 rounded-full border border-ink bg-teal"
+                  : "pointer-events-none absolute size-1.5 -translate-1/2 rounded-full bg-cream/75"
             }
             style={at}
           />

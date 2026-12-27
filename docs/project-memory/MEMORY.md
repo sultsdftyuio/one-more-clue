@@ -1,3 +1,4 @@
+- [Harbor endless world & Rigby2D pipeline](harbor-endless-world.md) — 2026-12-27: 4-building Harbor street, decoupled CharacterView + 10-band Phaser 4 Layer stack, Endless Harbor Crime Simulator, Whitebox Artist Blueprint PNGs + Figma/Notion Night-in-the-Woods Vertical Slice Brief, and $0 MIT/Apache Rigby2D 0.6.2 Phaser 4 integration (`RigbyCharacterView`, verified live on `/world/rigby-test`, 201/201 tests passing)
 - [Game design decisions](game-design-decisions.md) — chapters+checkpoints, role abilities, 8-pin board, majority votes, star scoring
 - [Playtest status](playtest-status.md) — audit 2026-10-31: clock, shuffle, confrontation done; what is still open; how to invite testers; real-player playtest is the next gate
 - [Cinematics](cinematics.md) — all 4 opening films done; Python-rendered (../one-more-clue-videos/omc_cinema), vertical; check each film against the case's timeline; preview before full renders

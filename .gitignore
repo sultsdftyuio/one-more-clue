@@ -69,3 +69,6 @@ art/world/*.png
 
 # Supabase CLI
 supabase/.temp/
+
+# Dev-only Rigby2D demo assets (non-redistributable per Rigby2D Demo Content License)
+/public/dev/rigby-demo/
